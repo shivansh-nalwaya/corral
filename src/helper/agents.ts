@@ -20,8 +20,20 @@ const HOOK_STATUS: Record<string, AgentStatus> = {
   UserPromptSubmit: 'running',
   PreToolUse: 'running',
   PostToolUse: 'running',
-  Notification: 'waiting',
   Stop: 'idle'
+}
+
+/**
+ * Notification fires for real blocks (permission prompt, question to the user) but also for
+ * `idle_prompt`, sent ~60s after a finished turn. That one means "idle at the prompt", not
+ * "blocked", so it must not turn the agent red. Returns undefined to leave status unchanged.
+ */
+function notificationStatus(payload: HookParams['payload']): AgentStatus | undefined {
+  const type = typeof payload?.notification_type === 'string' ? payload.notification_type : undefined
+  if (type) return type === 'permission_prompt' || type === 'elicitation_dialog' ? 'waiting' : undefined
+  // Older Claude Code builds send no type; fall back to the message text.
+  const message = typeof payload?.message === 'string' ? payload.message : ''
+  return /waiting for your input/i.test(message) ? undefined : 'waiting'
 }
 
 export class AgentRegistry {
@@ -135,7 +147,7 @@ export class AgentRegistry {
     if (sessionId) agent.sessionId = sessionId
     if (typeof h.payload?.transcript_path === 'string') this.transcripts.set(agent.id, h.payload.transcript_path)
     agent.statusSource = 'hook'
-    const next = HOOK_STATUS[event]
+    const next = event === 'Notification' ? notificationStatus(h.payload) : HOOK_STATUS[event]
     if (next && next !== agent.status) {
       agent.status = next
       agent.statusSince = Date.now()
