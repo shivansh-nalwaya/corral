@@ -32,9 +32,14 @@ function createMainWindow(): void {
     mainWindow.focus()
     return
   }
+  // Open filling the work area (screen minus menu bar and Dock) of the display under the cursor.
+  // Not macOS full-screen mode: the window stays a normal, resizable window.
+  const { x, y, width, height } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    x,
+    y,
+    width,
+    height,
     minWidth: 900,
     minHeight: 560,
     titleBarStyle: 'hiddenInset',
@@ -118,6 +123,7 @@ const ALLOWED_METHODS = new Set([
   'agent.takeOver',
   'agent.rename',
   'agent.archive',
+  'agent.appearance',
   'pty.attach',
   'pty.write',
   'pty.resize',
@@ -132,6 +138,7 @@ const ALLOWED_METHODS = new Set([
   'shell.hide',
   'compose.action',
   'workspace.add',
+  'workspace.update',
   'workspace.remove',
   'usage.refresh',
   'hooks.status',

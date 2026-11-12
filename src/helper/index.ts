@@ -101,6 +101,16 @@ const handlers: Record<string, Handler> = {
     store.save()
     changed()
   },
+  // icon/color: a string sets it, null clears it, undefined leaves it
+  'agent.appearance': (p: { key: string; icon?: string | null; color?: string | null }) => {
+    const next = { ...store.data.appearances[p.key] }
+    if (p.icon !== undefined) next.icon = p.icon ?? undefined
+    if (p.color !== undefined) next.color = p.color ?? undefined
+    if (next.icon || next.color) store.data.appearances[p.key] = next
+    else delete store.data.appearances[p.key]
+    store.save()
+    changed()
+  },
   'agent.archive': (p: { key: string }) => {
     store.data.archived.push(p.key)
     store.save()

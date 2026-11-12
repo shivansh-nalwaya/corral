@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Agent, CorralState, SubagentInfo } from '../../../shared/types'
-import { since } from '../useCorral'
+import { since, useNow } from '../useCorral'
 import { EditableTitle } from './EditableTitle'
 import type { Selection } from './Sidebar'
 import { Terminal } from './Terminal'
+import { AgentTile } from './AgentLook'
 import { Acct, Dot, Icon, IconButton, STATUS_WORD, fmtTokens, tildify } from './ui'
 
 interface Props {
@@ -57,7 +58,9 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
     </button>
   )
 
-  const statusLine = `${STATUS_WORD[agent.status].toLowerCase()} ${since(agent.statusSince)}${agent.statusSource === 'estimated' ? ' (estimated)' : ''}`
+  // Idle needs no timer (the pill says it); active states tick so the duration stays current.
+  useNow(agent.status === 'idle' ? null : 1000)
+  const statusLine = `${STATUS_WORD[agent.status].toLowerCase()}${agent.status === 'idle' ? '' : ` ${since(agent.statusSince)}`}${agent.statusSource === 'estimated' ? ' (estimated)' : ''}`
   const tasks = agent.tasks ?? []
   const subagents = (st?.subagents ?? []).slice(0, 4)
 
@@ -65,7 +68,7 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
     <div className="view agent-view">
       <header className="view-header">
         <div className="view-title">
-          <span className={`tile ${agent.status}`}>{Icon.spark()}</span>
+          <AgentTile agent={agent} />
           <span className="compact-dot">
             <Dot tone={agent.status} />
           </span>
@@ -77,7 +80,7 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
             </div>
             <p className="subtitle">
               {tildify(agent.cwd)}
-              <span className="hide-compact"> · {statusLine}</span>
+              {agent.status !== 'idle' && <span className="hide-compact"> · {statusLine}</span>}
               {ctxPct !== undefined && <span className="compact-dot-inline"> · {Math.round(ctxPct)}% context</span>}
             </p>
           </div>

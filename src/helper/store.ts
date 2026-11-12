@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { STORE_PATH, SUPPORT_DIR } from '../shared/protocol'
-import type { Account, ShellDefinition, Workspace } from '../shared/types'
+import type { Account, AgentAppearance, ShellDefinition, Workspace } from '../shared/types'
 
 export interface StoreData {
   accounts: Account[]
@@ -11,6 +11,8 @@ export interface StoreData {
   /** display-name overrides keyed by agent session id or shell key */
   renames: Record<string, string>
   archived: string[]
+  /** icon/colour choices keyed like renames (session id, else agent id) */
+  appearances: Record<string, AgentAppearance>
   /** shell ids (compose:<project>, detected:...) hidden from the list; unhide in Settings */
   hiddenShells: string[]
   settings: {
@@ -35,6 +37,7 @@ function defaults(): StoreData {
     shellDefs: [],
     renames: {},
     archived: [],
+    appearances: {},
     hiddenShells: [],
     settings: { hideDock: false, editor: 'Visual Studio Code', paletteShortcut: 'Alt+Space' }
   }

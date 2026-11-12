@@ -42,3 +42,14 @@ export function inFolder(path: string | undefined, folder: string): boolean {
 export function primaryPort(s: Shell): string {
   return s.ports.length ? `:${s.ports[0]}` : ''
 }
+
+/** Re-render every `ms` (null = never), for durations that must keep counting between state pushes. */
+export function useNow(ms: number | null): number {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (ms === null) return
+    const t = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(t)
+  }, [ms])
+  return now
+}

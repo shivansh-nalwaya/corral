@@ -41,7 +41,8 @@ export class AgentRegistry {
       .filter((a) => !archived.has(a.sessionId ?? a.id))
       .map((a) => ({
         ...a,
-        name: this.store.data.renames[a.sessionId ?? ''] ?? this.store.data.renames[a.id] ?? a.name
+        name: this.store.data.renames[a.sessionId ?? ''] ?? this.store.data.renames[a.id] ?? a.name,
+        appearance: this.store.data.appearances[a.sessionId ?? ''] ?? this.store.data.appearances[a.id]
       }))
   }
 

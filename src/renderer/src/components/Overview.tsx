@@ -1,5 +1,5 @@
 import type { Agent, CorralState, Shell } from '../../../shared/types'
-import { primaryPort, since, sortAgents } from '../useCorral'
+import { primaryPort, since, sortAgents, useNow } from '../useCorral'
 import type { Selection } from './Sidebar'
 import { Acct, Dot, Icon, IconButton, STATUS_WORD, composeIssues, fmtCost, fmtTokens, tildify } from './ui'
 
@@ -188,6 +188,7 @@ export function Overview({ state, onSelect, onNewAgent, onSplit, onDropItem }: P
 export function AgentRow({ agent: a, onSelect, detailed }: { agent: Agent; onSelect: (s: Selection, opts?: { split?: boolean }) => void; detailed?: boolean }) {
   const ctx = a.stats?.contextTokens && a.stats.contextWindow ? Math.round((a.stats.contextTokens / a.stats.contextWindow) * 100) : undefined
   const model = a.stats?.model?.replace(/^claude-/, '')
+  useNow(a.status === 'idle' ? null : 1000)
   const sub = a.status === 'idle' ? `${STATUS_WORD.idle} · ${tildify(a.cwd)}` : `${STATUS_WORD[a.status]} · ${since(a.statusSince)}${detailed && model ? ` · ${model}` : ''}`
   return (
     <button className="list-row" onClick={(e) => onSelect({ kind: 'agent', id: a.id }, { split: e.metaKey })}>

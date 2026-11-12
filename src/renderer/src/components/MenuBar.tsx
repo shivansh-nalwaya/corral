@@ -18,7 +18,8 @@ export function MenuBar() {
             <span className="row-name">{a.name}</span>
             <Acct id={a.accountId} />
             <span className="row-meta">
-              {STATUS_LABEL[a.status]} {since(a.statusSince)}
+              {STATUS_LABEL[a.status]}
+              {a.status !== 'idle' && ` ${since(a.statusSince)}`}
             </span>
           </button>
         ))}

@@ -33,6 +33,15 @@ export interface Agent {
   ports?: number[]
   /** listening processes started by this agent (descendants of its pid) */
   tasks?: AgentTask[]
+  /** user-chosen header icon and colour */
+  appearance?: AgentAppearance
+}
+
+export interface AgentAppearance {
+  /** key into the renderer's agent icon set */
+  icon?: string
+  /** key into the renderer's agent colour set; unset = follow status */
+  color?: string
 }
 
 export interface AgentTask {

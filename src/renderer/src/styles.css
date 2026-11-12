@@ -2071,3 +2071,52 @@ body[data-view='menubar'] #root {
   text-align: right;
   color: var(--text-1);
 }
+
+/* ---------- agent icon & colour picker ---------- */
+
+.tile-btn {
+  cursor: pointer;
+  transition: filter 0.12s;
+}
+.tile-btn:hover {
+  filter: brightness(1.25);
+}
+.pane-leaf.compact .tile-anchor {
+  display: none;
+}
+.look-picker {
+  left: 0;
+  right: auto;
+  top: 52px;
+  width: 280px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 28px);
+  gap: 10px;
+  padding: 14px 16px;
+}
+.swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.swatch-btn.on {
+  box-shadow:
+    0 0 0 2px #1a1c21,
+    0 0 0 4px var(--text-1);
+}
+.swatch-btn.auto {
+  background: conic-gradient(var(--green) 0 33%, var(--yellow) 0 66%, var(--red) 0);
+}
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 32px);
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.icon-grid .icon-btn {
+  width: 32px;
+  height: 32px;
+}
