@@ -420,6 +420,30 @@ input {
   gap: 8px;
   align-items: center;
 }
+.row-rename {
+  font: inherit;
+  color: inherit;
+  background: var(--glass-strong);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  padding: 0 4px;
+  margin: -1px 0;
+  outline: none;
+}
+.detail-header h2 {
+  cursor: text;
+}
+.rename-hint {
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.detail-header h2:hover .rename-hint {
+  opacity: 1;
+}
 .title-input {
   font-size: 20px;
   font-weight: 650;

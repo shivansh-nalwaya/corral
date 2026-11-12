@@ -39,21 +39,70 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
 
   const isSel = (kind: string, id: string) => selection?.kind === kind && 'id' in selection && selection.id === id
 
-  const agentRow = (a: Agent) => (
-    <button key={a.id} className={`row ${isSel('agent', a.id) ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'agent', id: a.id })}>
-      <span className={`dot ${a.status}`} title={a.status} />
-      <span className="row-name">{a.name}</span>
-      {a.accountId && <span className={`badge acct-${a.accountId}`}>{a.accountId}</span>}
-    </button>
-  )
+  /** `agent:<id>` or `shell:<id>` of the row being renamed inline */
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const renameAgent = (a: Agent, name: string) =>
+    void window.corral.request('agent.rename', { key: a.sessionId ?? a.id, name })
+  const renameShell = (s: Shell, name: string) => void window.corral.request('shell.rename', { id: s.id, name })
 
-  const shellRow = (s: Shell) => (
-    <button key={s.id} className={`row ${isSel('shell', s.id) ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'shell', id: s.id })}>
-      <span className={`dot ${s.running ? 'idle' : 'off'}`} />
-      <span className="row-name">{s.name}</span>
-      <span className="row-meta mono">{s.source === 'compose' ? 'compose' : primaryPort(s)}</span>
-    </button>
-  )
+  // Double-click a row, or press Enter / F2 on a selected row (Finder-style), to rename it.
+  const rowProps = (key: string, sel: Selection) => ({
+    onClick: () => onSelect(sel),
+    onDoubleClick: () => setRenaming(key),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === 'F2') {
+        e.preventDefault()
+        setRenaming(key)
+      }
+    },
+    title: 'Double-click to rename'
+  })
+
+  const agentRow = (a: Agent) => {
+    const key = `agent:${a.id}`
+    const cls = `row ${isSel('agent', a.id) ? 'selected' : ''}`
+    const inner = (name: React.ReactNode) => (
+      <>
+        <span className={`dot ${a.status}`} title={a.status} />
+        {name}
+        {a.accountId && <span className={`badge acct-${a.accountId}`}>{a.accountId}</span>}
+      </>
+    )
+    if (renaming === key)
+      return (
+        <div key={a.id} className={cls}>
+          {inner(<RenameInput value={a.name} onDone={(v) => (setRenaming(null), v && renameAgent(a, v))} />)}
+        </div>
+      )
+    return (
+      <button key={a.id} className={cls} {...rowProps(key, { kind: 'agent', id: a.id })}>
+        {inner(<span className="row-name">{a.name}</span>)}
+      </button>
+    )
+  }
+
+  const shellRow = (s: Shell) => {
+    const key = `shell:${s.id}`
+    const cls = `row ${isSel('shell', s.id) ? 'selected' : ''}`
+    const inner = (name: React.ReactNode) => (
+      <>
+        <span className={`dot ${s.running ? 'idle' : 'off'}`} />
+        {name}
+        <span className="row-meta mono">{s.source === 'compose' ? 'compose' : primaryPort(s)}</span>
+      </>
+    )
+    if (renaming === key)
+      return (
+        <div key={s.id} className={cls}>
+          {inner(<RenameInput value={s.name} onDone={(v) => (setRenaming(null), v && renameShell(s, v))} />)}
+        </div>
+      )
+    return (
+      <button key={s.id} className={cls} {...rowProps(key, { kind: 'shell', id: s.id })}>
+        {inner(<span className="row-name">{s.name}</span>)}
+      </button>
+    )
+  }
 
   const addWorkspace = async () => {
     const folder = await window.corral.pickFolder()
@@ -149,5 +198,28 @@ function Section({ title, meta, onAdd, children }: { title: string; meta?: strin
       </header>
       {children}
     </section>
+  )
+}
+
+/** Inline name editor for a sidebar row. Enter saves, Escape or an unchanged value cancels. */
+function RenameInput({ value, onDone }: { value: string; onDone: (v: string | null) => void }) {
+  const [draft, setDraft] = useState(value)
+  const finish = (save: boolean) => {
+    const v = draft.trim()
+    onDone(save && v && v !== value ? v : null)
+  }
+  return (
+    <input
+      className="row-name row-rename"
+      autoFocus
+      value={draft}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(true)
+        if (e.key === 'Escape') finish(false)
+      }}
+    />
   )
 }

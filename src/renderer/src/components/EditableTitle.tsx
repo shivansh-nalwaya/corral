@@ -14,6 +14,9 @@ export function EditableTitle({ value, onSave }: { value: string; onSave: (v: st
         }}
       >
         {value}
+        <span className="rename-hint" aria-hidden="true">
+          ✎
+        </span>
       </h2>
     )
   }
