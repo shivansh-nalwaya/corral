@@ -112,6 +112,8 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
 
   const agents = sortAgents(state.agents)
   const live = agents.filter((a) => a.status !== 'idle').length
+  const otherAgents = agents.filter((a) => !state.workspaces.some((w) => inFolder(a.cwd, w.folder)))
+  const otherShells = state.shells.filter((s) => !state.workspaces.some((w) => inFolder(s.cwd, w.folder)))
 
   return (
     <aside className="sidebar">
@@ -159,10 +161,12 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
               })}
               {!state.workspaces.length && <p className="muted small pad">Add a project folder with +</p>}
             </Section>
-            <Section title="Other">
-              {agents.filter((a) => !state.workspaces.some((w) => inFolder(a.cwd, w.folder))).map(agentRow)}
-              {state.shells.filter((s) => !state.workspaces.some((w) => inFolder(s.cwd, w.folder))).map(shellRow)}
-            </Section>
+            {(otherAgents.length > 0 || otherShells.length > 0) && (
+              <Section title="Other">
+                {otherAgents.map(agentRow)}
+                {otherShells.map(shellRow)}
+              </Section>
+            )}
           </>
         )}
       </div>

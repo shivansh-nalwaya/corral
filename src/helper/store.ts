@@ -11,6 +11,8 @@ export interface StoreData {
   /** display-name overrides keyed by agent session id or shell key */
   renames: Record<string, string>
   archived: string[]
+  /** shell ids (compose:<project>, detected:...) hidden from the list; unhide in Settings */
+  hiddenShells: string[]
   settings: {
     hideDock: boolean
     editor: string // app name passed to `open -a`
@@ -33,6 +35,7 @@ function defaults(): StoreData {
     shellDefs: [],
     renames: {},
     archived: [],
+    hiddenShells: [],
     settings: { hideDock: false, editor: 'Visual Studio Code', paletteShortcut: 'Alt+Space' }
   }
 }

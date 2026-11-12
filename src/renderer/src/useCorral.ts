@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Agent, AgentStatus, CorralState, Shell } from '../../shared/types'
 
-const EMPTY: CorralState = { accounts: [], agents: [], shells: [], workspaces: [], usage: [] }
+const EMPTY: CorralState = { accounts: [], agents: [], shells: [], hiddenShells: [], workspaces: [], usage: [] }
 
 /** Live state pushed by corrald. */
 export function useCorralState(): CorralState {

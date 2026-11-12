@@ -39,6 +39,7 @@ export class ShellManager {
   /** `agentPids`: agent processes whose own listeners belong on the agent, not in Shells. */
   list(agentPids: Set<number> = new Set()): Shell[] {
     const renames = this.store.data.renames
+    const hidden = new Set(this.store.data.hiddenShells)
     const defined: Shell[] = this.store.data.shellDefs.map((d) => {
       const r = this.running.get(d.id)
       return {
@@ -57,10 +58,26 @@ export class ShellManager {
     const ownedPids = new Set(defined.map((s) => s.pid).filter(Boolean))
     const detected = this.detected
       .filter((s) => !ownedPids.has(s.pid) && !(s.pid && agentPids.has(s.pid)))
-      .filter((s) => !this.system.has(s.pid ?? 0))
+      .filter((s) => !this.system.has(s.pid ?? 0) && !hidden.has(s.id))
       .map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
-    const compose = this.compose.map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
+    const compose = this.compose.filter((s) => !hidden.has(s.id)).map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
     return [...defined, ...detected, ...compose]
+  }
+
+  /** Hide a detected or compose shell from the list (Docker and the process are untouched). */
+  setHidden(id: string, hidden: boolean): void {
+    const list = this.store.data.hiddenShells.filter((x) => x !== id)
+    if (hidden) list.push(id)
+    this.store.data.hiddenShells = list
+    this.store.save()
+    this.changed()
+  }
+
+  hiddenList(): { id: string; name: string }[] {
+    return this.store.data.hiddenShells.map((id) => ({
+      id,
+      name: this.store.data.renames[id] ?? id.replace(/^compose:/, '').replace(/^detected:([^:]*):.*$/, '$1')
+    }))
   }
 
   // ---- defined commands -------------------------------------------------
@@ -227,7 +244,8 @@ export class ShellManager {
     try {
       const out = await sh(docker, ['compose', 'ls', '--all', '--format', 'json'], 8000)
       const projects = JSON.parse(out) as { Name: string; Status: string; ConfigFiles: string }[]
-      this.compose = projects.map((p) => ({
+      const containers = await Promise.all(projects.map((p) => composeContainers(docker, p.Name)))
+      this.compose = projects.map((p, i) => ({
         id: `compose:${p.Name}`,
         name: p.Name,
         source: 'compose' as const,
@@ -236,8 +254,7 @@ export class ShellManager {
         ports: [],
         cwd: p.ConfigFiles.split(',')[0]?.replace(/\/[^/]+$/, ''),
         command: `docker compose -p ${p.Name}`,
-        // TODO: per-container list, ports and stats via `docker compose -p <name> ps --format json`.
-        containers: []
+        containers: containers[i]
       }))
     } catch {
       this.compose = [] // Docker not running
@@ -275,6 +292,25 @@ function isSystemProcess(exe: string | undefined, cwd: string | undefined, ppid:
   }
   // launchd-spawned daemon running in / (no project folder)
   return ppid === 1 && cwd === '/'
+}
+
+/** `docker compose ps` prints one JSON object per line (older versions: one array). */
+async function composeContainers(docker: string, project: string): Promise<NonNullable<Shell['containers']>> {
+  try {
+    const out = (await sh(docker, ['compose', '-p', project, 'ps', '--all', '--format', 'json'], 8000)).trim()
+    if (!out) return []
+    const rows = (out.startsWith('[') ? JSON.parse(out) : out.split('\n').map((l) => JSON.parse(l))) as {
+      Name: string
+      State: string
+      Status: string
+      Health?: string
+    }[]
+    return rows
+      .map((r) => ({ name: r.Name, state: r.State, status: r.Status, health: r.Health || undefined }))
+      .sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.name.localeCompare(b.name))
+  } catch {
+    return []
+  }
 }
 
 async function processParents(): Promise<Map<number, number>> {

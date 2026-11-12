@@ -68,6 +68,7 @@ function state(): CorralState {
     accounts: store.data.accounts,
     agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd) })),
     shells: shells.list(new Set(agents.list().flatMap((a) => (a.pid ? [a.pid] : [])))),
+    hiddenShells: shells.hiddenList(),
     workspaces: store.data.workspaces,
     usage: usage.list()
   }
@@ -119,6 +120,7 @@ const handlers: Record<string, Handler> = {
   'shell.restart': (p: { id: string }) => shells.restart(p.id),
   'shell.logs': (p: { id: string }) => shells.logs(p.id),
   'shell.killPid': (p: { pid: number }) => shells.killPid(p.pid),
+  'shell.hide': (p: { id: string; hidden: boolean }) => shells.setHidden(p.id, p.hidden),
   'shell.rename': (p: { id: string; name: string }) => {
     const def = store.data.shellDefs.find((d) => d.id === p.id)
     if (def) def.name = p.name

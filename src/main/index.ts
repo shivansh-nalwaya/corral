@@ -133,6 +133,7 @@ const ALLOWED_METHODS = new Set([
   'shell.logs',
   'shell.killPid',
   'shell.rename',
+  'shell.hide',
   'compose.action',
   'workspace.add',
   'workspace.remove',

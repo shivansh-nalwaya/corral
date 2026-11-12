@@ -73,7 +73,7 @@ export interface Shell {
   memMB?: number
   autoStart?: boolean
   /** compose only */
-  containers?: { name: string; state: string }[]
+  containers?: { name: string; state: string; status: string; health?: string }[]
 }
 
 export interface ShellDefinition {
@@ -109,6 +109,8 @@ export interface CorralState {
   accounts: Account[]
   agents: Agent[]
   shells: Shell[]
+  /** shells the user hid, for unhiding in Settings */
+  hiddenShells: { id: string; name: string }[]
   workspaces: Workspace[]
   usage: AccountUsage[]
 }

@@ -670,3 +670,27 @@ body[data-view='menubar'] #root {
 .bar-pct {
   text-align: right;
 }
+
+/* ---------- shell actions / compose ---------- */
+
+.action-error {
+  color: var(--danger);
+  margin: 8px 0 0;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.container-list {
+  padding: 6px 14px 12px;
+  overflow: auto;
+}
+.container-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+.container-row .muted {
+  margin-left: auto;
+}

@@ -59,6 +59,21 @@ export function SettingsView({ state }: { state: CorralState }) {
         </label>
       </div>
 
+      {state.hiddenShells.length > 0 && (
+        <div className="glass pane form">
+          <h4>Hidden shells</h4>
+          {state.hiddenShells.map((h) => (
+            <div key={h.id} className="row static">
+              <span className="row-name">{h.name}</span>
+              <span className="muted small mono">{h.id.split(':')[0]}</span>
+              <button className="btn small" onClick={() => void window.corral.request('shell.hide', { id: h.id, hidden: false })}>
+                Unhide
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="glass pane form">
         <h4>Accounts</h4>
         {state.accounts.map((a) => (
