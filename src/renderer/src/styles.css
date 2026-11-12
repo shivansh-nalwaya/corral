@@ -124,12 +124,30 @@ p {
 
 .app {
   display: grid;
-  grid-template-columns: 264px 1fr;
+  grid-template-columns: 264px minmax(0, 1fr);
   height: 100%;
+  transition: grid-template-columns 0.24s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .app.sidebar-hidden {
-  grid-template-columns: 1fr;
+  grid-template-columns: 0px minmax(0, 1fr);
+}
+/* Clips the fixed-width sidebar while its column shrinks, so contents slide instead of squashing. */
+.sidebar-shell {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+}
+.sidebar-shell > .sidebar {
+  flex: 0 0 264px;
+  width: 264px;
+  transition:
+    transform 0.24s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.18s ease;
+}
+.app.sidebar-hidden .sidebar-shell > .sidebar {
+  transform: translateX(-32px);
+  opacity: 0;
 }
 /* Sits right of the traffic lights in both states. */
 .sidebar-toggle {
@@ -138,8 +156,24 @@ p {
   left: 84px;
   z-index: 40;
 }
+/* Sidebar hidden: the traffic lights and toggle sit over the content, so push it below them. */
+.detail > .view,
+.panes {
+  transition: padding-top 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
 .app.sidebar-hidden .detail > .view {
-  padding-top: 56px;
+  padding-top: 64px;
+}
+.app.sidebar-hidden .panes:not(.multi) {
+  padding-top: 36px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app,
+  .sidebar-shell > .sidebar,
+  .detail > .view,
+  .panes {
+    transition: none;
+  }
 }
 .detail {
   position: relative;

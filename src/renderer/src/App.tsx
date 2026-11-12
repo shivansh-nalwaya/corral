@@ -201,16 +201,8 @@ export function App() {
 
   return (
     <div className={`app${sidebarHidden ? ' sidebar-hidden' : ''}`}>
-      <button
-        className="icon-btn sm sidebar-toggle"
-        aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
-        aria-pressed={!sidebarHidden}
-        title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (⌘\\)`}
-        onClick={toggleSidebar}
-      >
-        {Icon.sidebar()}
-      </button>
-      {!sidebarHidden && (
+      {/* Stays mounted so collapsing can animate; inert keeps it out of Tab order while hidden. */}
+      <div className="sidebar-shell" inert={sidebarHidden} aria-hidden={sidebarHidden}>
         <Sidebar
           state={state}
           selection={selection}
@@ -219,7 +211,7 @@ export function App() {
           onNewAgent={(f) => setNewAgentFolder(f ?? null)}
           onSearch={() => setPaletteOpen(true)}
         />
-      )}
+      </div>
       <main className="detail">
         <div className="titlebar-drag" />
         {blank ? (
@@ -246,6 +238,17 @@ export function App() {
         />
       )}
       {paletteOpen && <Palette state={state} onClose={() => setPaletteOpen(false)} onSelect={open} />}
+      {/* Last in the DOM: Electron applies app-region in document order, so a later
+          drag strip would swallow clicks on this button. */}
+      <button
+        className="icon-btn sm sidebar-toggle"
+        aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
+        aria-pressed={!sidebarHidden}
+        title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (⌘\\)`}
+        onClick={toggleSidebar}
+      >
+        {Icon.sidebar()}
+      </button>
     </div>
   )
 }
