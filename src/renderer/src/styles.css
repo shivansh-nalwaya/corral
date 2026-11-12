@@ -2120,3 +2120,73 @@ body[data-view='menubar'] #root {
   width: 32px;
   height: 32px;
 }
+
+/* ---------- terminal profiles (settings) ---------- */
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 12px;
+  padding: 18px 22px 22px;
+}
+.profile-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.profile-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  height: 68px;
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-2);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.profile-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 12px;
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+.profile-swatches {
+  display: flex;
+  gap: 4px;
+}
+.profile-swatches > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+.profile-name {
+  font-size: 12.5px;
+  padding-left: 2px;
+}
+.profile-tile:hover .profile-preview {
+  border-color: var(--text-4);
+}
+.profile-tile.selected .profile-preview {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.profile-tile.selected .profile-name {
+  color: var(--text);
+}
+.profile-tile:focus-visible {
+  outline: none;
+}
+.profile-tile:focus-visible .profile-preview {
+  border-color: var(--accent);
+}

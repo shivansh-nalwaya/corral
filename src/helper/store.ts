@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { STORE_PATH, SUPPORT_DIR } from '../shared/protocol'
+import { DEFAULT_TERMINAL_PROFILE } from '../shared/terminalProfiles'
 import type { Account, AgentAppearance, ShellDefinition, Workspace } from '../shared/types'
 
 export interface StoreData {
@@ -19,6 +20,8 @@ export interface StoreData {
     hideDock: boolean
     editor: string // app name passed to `open -a`
     paletteShortcut: string
+    /** TerminalProfile id for embedded terminals */
+    terminalProfile: string
   }
 }
 
@@ -39,7 +42,12 @@ function defaults(): StoreData {
     archived: [],
     appearances: {},
     hiddenShells: [],
-    settings: { hideDock: false, editor: 'Visual Studio Code', paletteShortcut: 'Alt+Space' }
+    settings: {
+      hideDock: false,
+      editor: 'Visual Studio Code',
+      paletteShortcut: 'Alt+Space',
+      terminalProfile: DEFAULT_TERMINAL_PROFILE
+    }
   }
 }
 
@@ -49,7 +57,10 @@ export class Store {
   constructor() {
     mkdirSync(SUPPORT_DIR, { recursive: true })
     try {
-      this.data = { ...defaults(), ...JSON.parse(readFileSync(STORE_PATH, 'utf8')) }
+      const saved = JSON.parse(readFileSync(STORE_PATH, 'utf8')) as Partial<StoreData>
+      const base = defaults()
+      // settings merge per key so fields added later get their defaults in older stores
+      this.data = { ...base, ...saved, settings: { ...base.settings, ...saved.settings } }
     } catch {
       this.data = defaults()
     }

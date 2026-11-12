@@ -89,6 +89,7 @@ const handlers: Record<string, Handler> = {
   'settings.set': (p: Partial<typeof store.data.settings>) => {
     Object.assign(store.data.settings, p)
     store.save()
+    broadcast('settings', store.data.settings) // every window restyles its terminals live
     return store.data.settings
   },
 

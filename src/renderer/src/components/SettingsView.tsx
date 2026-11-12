@@ -1,11 +1,14 @@
 import { type ReactNode, useEffect, useState } from 'react'
+import { TERMINAL_PROFILES, type TerminalProfile } from '../../../shared/terminalProfiles'
 import type { CorralState } from '../../../shared/types'
+import { applyTerminalProfile, useTerminalProfile } from '../terminalProfile'
 import { Acct, tildify } from './ui'
 
 interface Settings {
   hideDock: boolean
   editor: string
   paletteShortcut: string
+  terminalProfile: string
 }
 
 export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?: ReactNode }) {
@@ -20,7 +23,9 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
   }, [])
 
   const update = async (patch: Partial<Settings>) => {
-    setSettings(await window.corral.request<Settings>('settings.set', patch))
+    const next = await window.corral.request<Settings>('settings.set', patch)
+    setSettings(next)
+    applyTerminalProfile(next.terminalProfile)
     if (patch.hideDock !== undefined) await window.corral.setDockHidden(patch.hideDock)
   }
 
@@ -96,6 +101,14 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
           </div>
         </section>
 
+        <section className="panel">
+          <div className="panel-head settings">
+            <h2>Terminal</h2>
+            <span className="muted">Colour profile for agent and shell terminals</span>
+          </div>
+          <TerminalProfiles onPick={(id) => update({ terminalProfile: id })} />
+        </section>
+
         {state.hiddenShells.length > 0 && (
           <section className="panel">
             <div className="panel-head settings">
@@ -157,6 +170,42 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
         </section>
       </div>
     </div>
+  )
+}
+
+function TerminalProfiles({ onPick }: { onPick: (id: string) => void }) {
+  const selected = useTerminalProfile()
+  return (
+    <div className="profile-grid" role="radiogroup" aria-label="Terminal colour profile">
+      {TERMINAL_PROFILES.map((p) => (
+        <button
+          key={p.id}
+          className={`profile-tile${p.id === selected.id ? ' selected' : ''}`}
+          role="radio"
+          aria-checked={p.id === selected.id}
+          onClick={() => onPick(p.id)}
+        >
+          <ProfilePreview profile={p} />
+          <span className="profile-name">{p.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Miniature prompt in the profile's own colours, plus its six chromatic ANSI colours. */
+function ProfilePreview({ profile: p }: { profile: TerminalProfile }) {
+  return (
+    <span className="profile-preview mono" style={{ background: p.background ?? 'var(--sunken)', color: p.foreground }}>
+      <span>
+        <span style={{ color: p.ansi[2] }}>~</span> $ ls<span className="profile-cursor" style={{ background: p.cursor }} />
+      </span>
+      <span className="profile-swatches">
+        {p.ansi.slice(1, 7).map((c, i) => (
+          <span key={i} style={{ background: c }} />
+        ))}
+      </span>
+    </span>
   )
 }
 

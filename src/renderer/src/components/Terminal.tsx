@@ -2,6 +2,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { useEffect, useRef } from 'react'
 import type { PtyData } from '../../../shared/types'
+import { useTerminalProfile, xtermTheme } from '../terminalProfile'
 
 /** xterm.js view attached to a PTY owned by corrald. Reattaches with scrollback on mount. */
 export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: boolean }) {
@@ -9,6 +10,9 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
   const termRef = useRef<XTerm | null>(null)
   const focusedRef = useRef(focused)
   focusedRef.current = focused
+  const profile = useTerminalProfile()
+  const profileRef = useRef(profile)
+  profileRef.current = profile
 
   useEffect(() => {
     if (!host.current) return
@@ -20,7 +24,7 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
       allowTransparency: true,
       macOptionIsMeta: true,
       scrollback: 10_000,
-      theme: { background: '#00000000', foreground: '#d9dbe0', cursor: '#ecedef', selectionBackground: '#3768f055' }
+      theme: xtermTheme(profileRef.current)
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -70,10 +74,16 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
     }
   }, [ptyId])
 
+  // Profile picked in Settings: restyle in place, no reattach.
+  useEffect(() => {
+    if (termRef.current) termRef.current.options.theme = xtermTheme(profile)
+  }, [profile])
+
   // Moving pane focus (click, ⌘⌥-arrows) hands the keyboard to this terminal.
   useEffect(() => {
     if (focused) termRef.current?.focus()
   }, [focused])
 
-  return <div className="terminal" ref={host} />
+  // Padding around the grid takes the profile's background too; Corral's stays transparent.
+  return <div className="terminal" ref={host} style={profile.background ? { background: profile.background } : undefined} />
 }
