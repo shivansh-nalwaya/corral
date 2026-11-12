@@ -67,7 +67,7 @@ function state(): CorralState {
   return {
     accounts: store.data.accounts,
     agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd) })),
-    shells: shells.list(),
+    shells: shells.list(new Set(agents.list().flatMap((a) => (a.pid ? [a.pid] : [])))),
     workspaces: store.data.workspaces,
     usage: usage.list()
   }

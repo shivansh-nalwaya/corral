@@ -147,22 +147,34 @@ export class AgentRegistry {
   // <configDir>/sessions/<pid>.json (session id, name, cwd, coarse status).
   async scanExternal(): Promise<void> {
     let out: string
+    let argsOut: string
     try {
-      out = await sh('/bin/ps', ['-Ao', 'pid=,ppid=,comm='])
+      // comm and args separately: comm can contain spaces, and helper flags only show in args.
+      ;[out, argsOut] = await Promise.all([
+        sh('/bin/ps', ['-Ao', 'pid=,ppid=,comm=']),
+        sh('/bin/ps', ['-Ao', 'pid=,args='])
+      ])
     } catch {
       return
     }
-    const procs = new Map<number, { ppid: number; kind: 'claude' | 'codex' | null }>()
+    const args = new Map<number, string>()
+    for (const line of argsOut.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/)
+      if (m) args.set(Number(m[1]), m[2])
+    }
+    const procs = new Map<number, { ppid: number; kind: AgentKind | null }>()
     for (const line of out.split('\n')) {
       const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/)
-      if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), kind: agentKind(m[3]) })
+      if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), kind: agentKind(m[3], args.get(Number(m[1])) ?? '') })
     }
     const ownedPids = new Set([...this.agents.values()].filter((a) => a.owned).map((a) => a.pid))
     const seen = new Set<number>()
     for (const [pid, { ppid, kind }] of procs) {
-      if (!kind) continue
-      // Claude Code forks helpers (ClaudeCode.app, versions/x, bg-*); only the top process is a session.
-      if (procs.get(ppid)?.kind) continue
+      if (kind !== 'claude' && kind !== 'codex') continue
+      // Claude Code forks helpers (ClaudeCode.app, versions/x); only the top process is a session.
+      // Daemon/pty-host helpers are transparent: a session under them is still top-level.
+      const parentKind = procs.get(ppid)?.kind
+      if (parentKind === 'claude' || parentKind === 'codex') continue
       if (ownedPids.has(pid) || ownedPids.has(ppid)) continue
       seen.add(pid)
       if ([...this.agents.values()].some((a) => a.pid === pid)) continue
@@ -314,12 +326,16 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function agentKind(comm: string): 'claude' | 'codex' | null {
-  if (/\bbg-/.test(comm)) return null // Claude Code background helpers
-  const base = basename(comm)
+type AgentKind = 'claude' | 'codex' | 'helper'
+
+function agentKind(comm: string, args: string): AgentKind | null {
+  const base = basename(comm.split(' ')[0])
   if (base === 'codex') return 'codex'
-  if (base === 'claude' || /\/claude\/versions\/[^/]+$/.test(comm)) return 'claude'
-  return null
+  if (base !== 'claude' && !/\/claude\/versions\/[^/]+$/.test(comm)) return null
+  // Background-session infrastructure (`claude daemon run`, --bg-pty-host, bg-spare, ...): not a
+  // session itself, but it parents real `claude --bg` sessions.
+  if (/\bbg-/.test(comm) || /\s--bg-/.test(args) || /^\S+\s+daemon\b/.test(args)) return 'helper'
+  return 'claude'
 }
 
 async function processCwd(pid: number): Promise<string> {

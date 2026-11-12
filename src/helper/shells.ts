@@ -27,6 +27,8 @@ export class ShellManager {
   private compose: Shell[] = []
   /** pid -> ppid for every process, refreshed with each port scan */
   private parents = new Map<number, number>()
+  /** detected pids that are OS/app daemons (rapportd, Figma, Docker Desktop), hidden from Shells */
+  private system = new Set<number>()
 
   constructor(
     private store: Store,
@@ -34,7 +36,8 @@ export class ShellManager {
     private changed: () => void
   ) {}
 
-  list(): Shell[] {
+  /** `agentPids`: agent processes whose own listeners belong on the agent, not in Shells. */
+  list(agentPids: Set<number> = new Set()): Shell[] {
     const renames = this.store.data.renames
     const defined: Shell[] = this.store.data.shellDefs.map((d) => {
       const r = this.running.get(d.id)
@@ -53,7 +56,8 @@ export class ShellManager {
     })
     const ownedPids = new Set(defined.map((s) => s.pid).filter(Boolean))
     const detected = this.detected
-      .filter((s) => !ownedPids.has(s.pid))
+      .filter((s) => !ownedPids.has(s.pid) && !(s.pid && agentPids.has(s.pid)))
+      .filter((s) => !this.system.has(s.pid ?? 0))
       .map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
     const compose = this.compose.map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
     return [...defined, ...detected, ...compose]
@@ -180,6 +184,7 @@ export class ShellManager {
     const pids = [...byPid.keys()]
     const [stats, cwds, parents] = await Promise.all([processStats(pids), processCwds(pids), processParents()])
     this.parents = parents
+    this.system = new Set(pids.filter((p) => isSystemProcess(stats.get(p)?.exe, cwds.get(p), parents.get(p))))
     this.detected = [...byPid].map(([pid, { cmd, ports }]) => {
       const st = stats.get(pid)
       const portList = [...ports].sort((a, b) => a - b)
@@ -226,7 +231,8 @@ export class ShellManager {
         id: `compose:${p.Name}`,
         name: p.Name,
         source: 'compose' as const,
-        running: p.Status.startsWith('running'),
+        // Status is e.g. "running(18)" or "exited(1), running(18)": any running container counts.
+        running: /\brunning\(\d+\)/.test(p.Status),
         ports: [],
         cwd: p.ConfigFiles.split(',')[0]?.replace(/\/[^/]+$/, ''),
         command: `docker compose -p ${p.Name}`,
@@ -246,6 +252,29 @@ export class ShellManager {
     await sh(docker, args, 120_000)
     await this.scanCompose()
   }
+}
+
+interface ProcStat {
+  cpu: number
+  memMB: number
+  startedAt: number
+  args: string
+  exe?: string
+}
+
+const SYSTEM_PREFIXES = ['/System/', '/usr/libexec/', '/usr/sbin/', '/sbin/', '/Library/', '/Applications/']
+
+/** OS services and desktop-app helpers: not something the user started as a dev server. */
+function isSystemProcess(exe: string | undefined, cwd: string | undefined, ppid: number | undefined): boolean {
+  if (exe) {
+    const appSupport = `${homedir()}/Library/`
+    if (SYSTEM_PREFIXES.some((p) => exe.startsWith(p)) || exe.startsWith(appSupport)) {
+      // ~/Library/Caches/go-build etc. hold binaries from `go run`; those are the user's own.
+      if (!exe.startsWith(`${homedir()}/Library/Caches/`)) return true
+    }
+  }
+  // launchd-spawned daemon running in / (no project folder)
+  return ppid === 1 && cwd === '/'
 }
 
 async function processParents(): Promise<Map<number, number>> {
@@ -281,12 +310,21 @@ async function processCwds(pids: number[]): Promise<Map<number, string>> {
 
 async function processStats(
   pids: number[]
-): Promise<Map<number, { cpu: number; memMB: number; startedAt: number; args: string }>> {
-  const result = new Map<number, { cpu: number; memMB: number; startedAt: number; args: string }>()
+): Promise<Map<number, ProcStat>> {
+  const result = new Map<number, ProcStat>()
   if (!pids.length) return result
   try {
     // lstart is a fixed 5-token date ("Thu Nov 12 10:14:00 2026"), args is the rest of the line.
-    const out = await sh('/bin/ps', ['-o', 'pid=,%cpu=,rss=,lstart=,args=', '-p', pids.join(',')])
+    const [out, comms] = await Promise.all([
+      sh('/bin/ps', ['-o', 'pid=,%cpu=,rss=,lstart=,args=', '-p', pids.join(',')]),
+      // comm is the full executable path on macOS (may contain spaces, so its own call)
+      sh('/bin/ps', ['-o', 'pid=,comm=', '-p', pids.join(',')])
+    ])
+    const exe = new Map<number, string>()
+    for (const line of comms.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(.+)$/)
+      if (m) exe.set(Number(m[1]), m[2])
+    }
     for (const line of out.split('\n')) {
       const t = line.trim().split(/\s+/)
       if (t.length < 8) continue
@@ -295,7 +333,8 @@ async function processStats(
         cpu: Number(cpu),
         memMB: Math.round(Number(rss) / 1024),
         startedAt: Date.parse(rest.slice(0, 5).join(' ')),
-        args: rest.slice(5).join(' ') || basename(String(pid))
+        args: rest.slice(5).join(' ') || basename(String(pid)),
+        exe: exe.get(Number(pid))
       })
     }
   } catch {
