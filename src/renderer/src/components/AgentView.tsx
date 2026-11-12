@@ -1,0 +1,118 @@
+import { useState } from 'react'
+import type { Agent, CorralState } from '../../../shared/types'
+import { STATUS_LABEL, inFolder, since } from '../useCorral'
+import { EditableTitle } from './EditableTitle'
+import type { Selection } from './Sidebar'
+import { Terminal } from './Terminal'
+
+export function AgentView({ agent, state, onSelect }: { agent: Agent; state: CorralState; onSelect: (s: Selection) => void }) {
+  const [mode, setMode] = useState<'terminal' | 'chat'>('terminal')
+  const ports = state.shells.filter((s) => inFolder(s.cwd, agent.cwd) && s.source === 'detected')
+
+  const rename = (name: string) => void window.corral.request('agent.rename', { key: agent.sessionId ?? agent.id, name })
+  const interrupt = () => agent.ptyId && window.corral.request('pty.write', { ptyId: agent.ptyId, data: '\x1b' })
+  const kill = () => {
+    if (agent.ptyId && confirm(`End ${agent.name}?`)) void window.corral.request('pty.kill', { ptyId: agent.ptyId })
+  }
+  const [takeOverError, setTakeOverError] = useState<string | null>(null)
+  const [takingOver, setTakingOver] = useState(false)
+  const canTakeOver = !!agent.sessionId && !!agent.accountId && !takingOver
+  const takeOver = async () => {
+    const ok = confirm(
+      `Take over "${agent.name}"?\n\nCorral will stop the claude process running outside Corral (PID ${agent.pid ?? '?'}) ` +
+        `and resume the same session here. Its iTerm tab will drop back to the shell.`
+    )
+    if (!ok) return
+    setTakingOver(true)
+    setTakeOverError(null)
+    try {
+      const next = await window.corral.request<Agent>('agent.takeOver', { id: agent.id })
+      onSelect({ kind: 'agent', id: next.id })
+    } catch (e) {
+      setTakeOverError((e as Error).message)
+      setTakingOver(false)
+    }
+  }
+
+  return (
+    <div className="agent-view">
+      <header className="detail-header">
+        <span className={`dot lg ${agent.status}`} />
+        <div className="header-text">
+          <EditableTitle value={agent.name} onSave={rename} />
+          <p className="muted mono small">
+            {agent.accountId ?? 'unknown account'} · {agent.cwd} · {STATUS_LABEL[agent.status]} {since(agent.statusSince)}
+            {agent.statusSource === 'estimated' && ' (estimated)'}
+          </p>
+        </div>
+        <div className="header-actions">
+          {agent.owned && (
+            <div className="segmented small">
+              <button className={mode === 'terminal' ? 'on' : ''} onClick={() => setMode('terminal')}>
+                Terminal
+              </button>
+              <button className={mode === 'chat' ? 'on' : ''} onClick={() => setMode('chat')}>
+                Chat
+              </button>
+            </div>
+          )}
+          <button className="btn" onClick={() => window.corral.openIn('editor', agent.cwd)}>
+            Open in editor
+          </button>
+          {agent.owned ? (
+            <>
+              <button className="btn" onClick={interrupt} title="Send Esc">
+                Interrupt
+              </button>
+              <button className="btn danger" onClick={kill}>
+                Kill
+              </button>
+            </>
+          ) : (
+            <button
+              className="btn primary"
+              onClick={takeOver}
+              disabled={!canTakeOver}
+              title={agent.sessionId ? 'Resume this session inside Corral' : 'Session id not found yet'}
+            >
+              {takingOver ? 'Taking over…' : 'Take over'}
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="cards">
+        <div className="card">
+          <span className="card-label">Context</span>
+          <span className="card-value muted">—</span>
+          {/* TODO: context % from transcript token counts (open decision 4) */}
+        </div>
+        <div className="card">
+          <span className="card-label">Tokens / cost</span>
+          <span className="card-value muted">—</span>
+          {/* TODO: sum usage from the session .jsonl transcript */}
+        </div>
+        <div className="card">
+          <span className="card-label">Ports</span>
+          <span className="card-value mono">{ports.flatMap((p) => p.ports).map((p) => `:${p}`).join(' ') || '—'}</span>
+        </div>
+      </div>
+
+      <div className="glass pane">
+        {!agent.owned && (
+          <div className="empty small">
+            <p>Started outside Corral. Status is shown here; take it over to chat.</p>
+            {takeOverError && <p className="error small">{takeOverError}</p>}
+          </div>
+        )}
+        {agent.owned && agent.ptyId && mode === 'terminal' && <Terminal ptyId={agent.ptyId} />}
+        {agent.owned && mode === 'chat' && (
+          <div className="empty small">
+            <p>Native chat view — not built yet.</p>
+            <p className="muted">Will render the same session from its transcript, with clickable answers (requirements CH3–CH4).</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

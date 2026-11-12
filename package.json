@@ -1,0 +1,55 @@
+{
+  "name": "corral",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One place for your AI coding agents and local servers on macOS.",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev --watch",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "helper": "ELECTRON_RUN_AS_NODE=1 electron out/main/helper.js",
+    "dist": "electron-vite build && electron-builder --mac --dir",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "dependencies": {
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "electron": "45.3.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.8"
+  },
+  "build": {
+    "appId": "dev.corral.app",
+    "productName": "Corral",
+    "files": [
+      "out/**",
+      "resources/**"
+    ],
+    "asarUnpack": [
+      "resources/**",
+      "node_modules/node-pty/**"
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.developer-tools",
+      "identity": null
+    }
+  },
+  "allowScripts": {
+    "electron@45.3.1": true,
+    "node-pty@1.1.0": true
+  }
+}

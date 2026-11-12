@@ -1,0 +1,235 @@
+import { join } from 'node:path'
+import { BrowserWindow, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
+import type { CorralState } from '../shared/types'
+import { HelperClient, helperPaths } from './helperClient'
+
+const isDev = !!process.env.ELECTRON_RENDERER_URL
+const paths = helperPaths(app.getAppPath(), app.isPackaged)
+const helper = new HelperClient(paths.script, paths.resources)
+
+let mainWindow: BrowserWindow | null = null
+let menuWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let lastState: CorralState | null = null
+
+const webPreferences = {
+  preload: join(__dirname, '../preload/index.js'),
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true
+}
+
+function loadRenderer(win: BrowserWindow, view: 'main' | 'menubar'): void {
+  if (isDev) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${view}`)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'), { hash: view })
+}
+
+function createMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show()
+    mainWindow.focus()
+    return
+  }
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 560,
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 18 },
+    vibrancy: 'sidebar',
+    visualEffectState: 'followWindow',
+    backgroundColor: '#00000000',
+    show: false,
+    webPreferences
+  })
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  // Closing the window keeps agents and servers running (they live in corrald).
+  mainWindow.on('closed', () => (mainWindow = null))
+  loadRenderer(mainWindow, 'main')
+}
+
+function toggleMenuWindow(): void {
+  if (!tray) return
+  if (menuWindow?.isVisible()) {
+    menuWindow.hide()
+    return
+  }
+  if (!menuWindow || menuWindow.isDestroyed()) {
+    menuWindow = new BrowserWindow({
+      width: 360,
+      height: 520,
+      frame: false,
+      resizable: false,
+      movable: false,
+      show: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      vibrancy: 'popover',
+      visualEffectState: 'active',
+      backgroundColor: '#00000000',
+      roundedCorners: true,
+      webPreferences
+    })
+    menuWindow.on('blur', () => menuWindow?.hide())
+    loadRenderer(menuWindow, 'menubar')
+  }
+  const b = tray.getBounds()
+  const display = screen.getDisplayNearestPoint({ x: b.x, y: b.y })
+  const [w] = menuWindow.getSize()
+  const x = Math.min(Math.round(b.x + b.width / 2 - w / 2), display.workArea.x + display.workArea.width - w - 8)
+  menuWindow.setPosition(x, Math.round(b.y + b.height + 4))
+  menuWindow.show()
+  menuWindow.focus()
+  void helper.request('usage.refresh').catch(() => undefined)
+}
+
+/** Menu bar title: running (yellow) and waiting (red) counts. */
+function updateTray(state: CorralState): void {
+  if (!tray) return
+  const running = state.agents.filter((a) => a.status === 'running').length
+  const waiting = state.agents.filter((a) => a.status === 'waiting').length
+  // TODO: render coloured dots into the tray image; title text cannot be coloured.
+  tray.setTitle(`◆ ${running}▲ ${waiting}●`, { fontType: 'monospacedDigit' })
+  tray.setToolTip(`Corral — ${state.agents.length} agents, ${state.shells.filter((s) => s.running).length} servers`)
+}
+
+/** Notifications for state transitions (requirements §12). */
+function notifyTransitions(prev: CorralState | null, next: CorralState): void {
+  if (!prev) return
+  const before = new Map(prev.agents.map((a) => [a.id, a.status]))
+  for (const a of next.agents) {
+    const was = before.get(a.id)
+    if (!was || was === a.status) continue
+    if (a.status === 'waiting') new Notification({ title: `${a.name} needs input`, body: a.cwd }).show()
+    else if (was === 'running' && a.status === 'idle') new Notification({ title: `${a.name} finished`, body: a.cwd }).show()
+  }
+  // TODO: usage 80%/95% alerts once usage polling is periodic.
+}
+
+function broadcastToWindows(channel: string, payload: unknown): void {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload)
+}
+
+// Renderer -> helper bridge. The renderer never sees the socket or any credentials.
+const ALLOWED_METHODS = new Set([
+  'state.get',
+  'settings.get',
+  'settings.set',
+  'agent.spawn',
+  'agent.takeOver',
+  'agent.rename',
+  'agent.archive',
+  'pty.attach',
+  'pty.write',
+  'pty.resize',
+  'pty.kill',
+  'shell.define',
+  'shell.start',
+  'shell.stop',
+  'shell.restart',
+  'shell.logs',
+  'shell.killPid',
+  'shell.rename',
+  'compose.action',
+  'workspace.add',
+  'workspace.remove',
+  'usage.refresh',
+  'hooks.status',
+  'hooks.install',
+  'hooks.uninstall'
+])
+
+ipcMain.handle('helper:request', (_e, method: string, params: unknown) => {
+  if (!ALLOWED_METHODS.has(method)) throw new Error(`method not allowed: ${method}`)
+  return helper.request(method, params)
+})
+
+ipcMain.handle('app:pickFolder', async () => {
+  const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
+  return r.canceled ? null : r.filePaths[0]
+})
+
+ipcMain.handle('app:openIn', async (_e, target: 'editor' | 'iterm', folder: string) => {
+  const settings = await helper.request<{ editor: string }>('settings.get')
+  const appName = target === 'iterm' ? 'iTerm' : settings.editor
+  const { execFile } = await import('node:child_process')
+  execFile('/usr/bin/open', ['-a', appName, folder])
+})
+
+ipcMain.handle('app:openMain', () => {
+  menuWindow?.hide()
+  createMainWindow()
+})
+
+ipcMain.handle('app:setDockHidden', (_e, hidden: boolean) => {
+  if (hidden) app.dock?.hide()
+  else void app.dock?.show()
+})
+
+ipcMain.handle('app:quitAll', async () => {
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    message: 'Quit Corral and stop all agents and servers?',
+    detail: 'Every agent session and server started by Corral will be terminated.',
+    buttons: ['Stop everything', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1
+  })
+  if (response === 0) {
+    await helper.request('helper.shutdown').catch(() => undefined)
+    app.quit()
+  }
+})
+
+ipcMain.handle('app:openExternal', (_e, url: string) => {
+  if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+})
+
+app.whenReady().then(async () => {
+  helper.onEvent((event, data) => {
+    if (event === 'state') {
+      const state = data as CorralState
+      notifyTransitions(lastState, state)
+      lastState = state
+      updateTray(state)
+    } else if (event === 'shell.crashed') {
+      const d = data as { name: string; code: number | null }
+      new Notification({ title: `${d.name} crashed`, body: `exit code ${d.code ?? 'signal'}` }).show()
+    }
+    broadcastToWindows(`helper:${event}`, data)
+  })
+
+  tray = new Tray(nativeImage.createEmpty())
+  tray.setTitle('◆')
+  tray.on('click', toggleMenuWindow)
+
+  try {
+    await helper.connect()
+    if (await helper.ensureCurrent()) {
+      void dialog.showMessageBox({
+        type: 'info',
+        message: 'Corral helper is out of date',
+        detail: 'It is running agents or servers, so it was not restarted. Use Settings → Quit and stop all to pick up the new version.'
+      })
+    }
+    const settings = await helper.request<{ hideDock: boolean; paletteShortcut: string }>('settings.get')
+    if (settings.hideDock) app.dock?.hide()
+    globalShortcut.register(settings.paletteShortcut || 'Alt+Space', () => {
+      createMainWindow()
+      mainWindow?.webContents.send('palette:open')
+    })
+    const state = await helper.request<CorralState>('state.get')
+    lastState = state
+    updateTray(state)
+  } catch (e) {
+    dialog.showErrorBox('Corral', (e as Error).message)
+  }
+
+  createMainWindow()
+  app.on('activate', createMainWindow)
+})
+
+// Keep running in the menu bar when all windows close.
+app.on('window-all-closed', () => undefined)
+app.on('will-quit', () => globalShortcut.unregisterAll())

@@ -1,0 +1,301 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import type { Agent, AgentStatus, SpawnAgentParams } from '../shared/types'
+import { resolveTools, sh } from './env'
+import type { PtyManager } from './pty'
+import type { Store } from './store'
+
+interface HookParams {
+  account?: string
+  agentId?: string
+  ppid?: number
+  payload?: { hook_event_name?: string; session_id?: string; cwd?: string; [k: string]: unknown }
+}
+
+/** Claude Code hook event -> status. SessionEnd is handled separately (removal). */
+const HOOK_STATUS: Record<string, AgentStatus> = {
+  SessionStart: 'idle',
+  UserPromptSubmit: 'running',
+  PreToolUse: 'running',
+  PostToolUse: 'running',
+  Notification: 'waiting',
+  Stop: 'idle'
+}
+
+export class AgentRegistry {
+  private agents = new Map<string, Agent>()
+
+  constructor(
+    private store: Store,
+    private ptys: PtyManager,
+    private changed: () => void
+  ) {}
+
+  list(): Agent[] {
+    const archived = new Set(this.store.data.archived)
+    return [...this.agents.values()]
+      .filter((a) => !archived.has(a.sessionId ?? a.id))
+      .map((a) => ({
+        ...a,
+        name: this.store.data.renames[a.sessionId ?? ''] ?? this.store.data.renames[a.id] ?? a.name
+      }))
+  }
+
+  async spawn(p: SpawnAgentParams): Promise<Agent> {
+    const account = this.store.account(p.accountId)
+    if (!account) throw new Error(`unknown account ${p.accountId}`)
+    const tools = await resolveTools()
+    const id = randomUUID()
+    const name = p.name?.trim() || `${basename(p.cwd)}-${randomBytes(1).toString('hex')}`
+    const env: Record<string, string> = {
+      ...(process.env as Record<string, string>),
+      PATH: tools.PATH,
+      CORRAL_AGENT_ID: id
+    }
+    delete env.ELECTRON_RUN_AS_NODE
+
+    let file: string
+    const args: string[] = []
+    if (account.kind === 'claude') {
+      if (!tools.claude) throw new Error('claude binary not found at ~/.local/bin/claude')
+      file = tools.claude
+      env.CLAUDE_CONFIG_DIR = account.configDir
+      // Same behaviour as the user's claudeo/claudep launcher.
+      if ((p.permissionMode ?? 'skip') === 'skip') args.push('--dangerously-skip-permissions')
+      if (p.resumeSessionId) args.push('--resume', p.resumeSessionId)
+      else args.push('--name', name)
+      if (p.model) args.push('--model', p.model)
+    } else {
+      if (!tools.codex) throw new Error('codex binary not found on login-shell PATH')
+      file = tools.codex
+      env.CODEX_HOME = account.configDir
+      if (p.resumeSessionId) args.push('resume', p.resumeSessionId)
+      if (p.permissionMode === 'skip') args.push('--dangerously-bypass-approvals-and-sandbox')
+      if (p.model) args.push('--model', p.model)
+    }
+
+    const session = this.ptys.spawn(file, args, p.cwd, env)
+    const agent: Agent = {
+      id,
+      accountId: account.id,
+      name,
+      cwd: p.cwd,
+      status: 'idle',
+      statusSince: Date.now(),
+      statusSource: account.kind === 'claude' ? 'hook' : 'estimated',
+      pid: session.proc.pid,
+      owned: true,
+      ptyId: session.id,
+      sessionId: p.resumeSessionId
+    }
+    this.agents.set(id, agent)
+    this.changed()
+    return agent
+  }
+
+  onPtyExit(ptyId: string): void {
+    for (const [id, a] of this.agents) if (a.ptyId === ptyId) this.agents.delete(id)
+    this.changed()
+  }
+
+  /** Called for every corral-hook.sh event. */
+  onHook(h: HookParams): void {
+    const event = h.payload?.hook_event_name
+    if (!event) return
+    const sessionId = h.payload?.session_id
+    let agent =
+      (h.agentId && this.agents.get(h.agentId)) ||
+      [...this.agents.values()].find((a) => (sessionId && a.sessionId === sessionId) || (h.ppid && a.pid === h.ppid))
+
+    if (event === 'SessionEnd') {
+      if (agent && !agent.owned) this.agents.delete(agent.id)
+      this.changed()
+      return
+    }
+    if (!agent) {
+      // External session (started in iTerm etc.) seen for the first time via its hooks.
+      agent = {
+        id: randomUUID(),
+        accountId: h.account ?? null,
+        name: basename(String(h.payload?.cwd ?? 'session')),
+        cwd: String(h.payload?.cwd ?? ''),
+        status: 'idle',
+        statusSince: Date.now(),
+        statusSource: 'hook',
+        pid: h.ppid || undefined,
+        owned: false,
+        sessionId
+      }
+      this.agents.set(agent.id, agent)
+    }
+    if (sessionId) agent.sessionId = sessionId
+    agent.statusSource = 'hook'
+    const next = HOOK_STATUS[event]
+    if (next && next !== agent.status) {
+      agent.status = next
+      agent.statusSince = Date.now()
+    }
+    this.changed()
+  }
+
+  // Finds claude/codex processes Corral does not own, then enriches every Claude agent from
+  // <configDir>/sessions/<pid>.json (session id, name, cwd, coarse status).
+  async scanExternal(): Promise<void> {
+    let out: string
+    try {
+      out = await sh('/bin/ps', ['-Ao', 'pid=,ppid=,comm='])
+    } catch {
+      return
+    }
+    const procs = new Map<number, { ppid: number; kind: 'claude' | 'codex' | null }>()
+    for (const line of out.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.+)$/)
+      if (m) procs.set(Number(m[1]), { ppid: Number(m[2]), kind: agentKind(m[3]) })
+    }
+    const ownedPids = new Set([...this.agents.values()].filter((a) => a.owned).map((a) => a.pid))
+    const seen = new Set<number>()
+    for (const [pid, { ppid, kind }] of procs) {
+      if (!kind) continue
+      // Claude Code forks helpers (ClaudeCode.app, versions/x, bg-*); only the top process is a session.
+      if (procs.get(ppid)?.kind) continue
+      if (ownedPids.has(pid) || ownedPids.has(ppid)) continue
+      seen.add(pid)
+      if ([...this.agents.values()].some((a) => a.pid === pid)) continue
+      const [cwd, accountId] = await Promise.all([processCwd(pid), this.accountForPid(pid, kind)])
+      const id = randomUUID()
+      this.agents.set(id, {
+        id,
+        accountId,
+        name: basename(cwd || kind),
+        cwd,
+        status: 'idle',
+        statusSince: Date.now(),
+        statusSource: 'estimated',
+        pid,
+        owned: false
+      })
+    }
+    // Drop external agents whose process is gone (hook-only entries without a pid stay until SessionEnd).
+    for (const [id, a] of this.agents) {
+      if (!a.owned && a.pid && !seen.has(a.pid)) this.agents.delete(id)
+    }
+    for (const a of this.agents.values()) this.applySessionFile(a)
+    this.changed()
+  }
+
+  /** Claude Code writes <configDir>/sessions/<pid>.json for every live session. */
+  private readSessionFile(pid: number): { accountId: string; file: ClaudeSessionFile } | null {
+    for (const acct of this.store.data.accounts) {
+      if (acct.kind !== 'claude') continue
+      try {
+        const file = JSON.parse(readFileSync(join(acct.configDir, 'sessions', `${pid}.json`), 'utf8')) as ClaudeSessionFile
+        if (file.pid === pid) return { accountId: acct.id, file }
+      } catch {
+        /* not this account */
+      }
+    }
+    return null
+  }
+
+  private applySessionFile(a: Agent): void {
+    if (!a.pid) return
+    const found = this.readSessionFile(a.pid)
+    if (!found) return
+    const { file } = found
+    a.accountId ??= found.accountId
+    if (file.sessionId) a.sessionId = file.sessionId
+    if (file.name) a.name = file.name
+    if (file.cwd) a.cwd = file.cwd
+    // Hooks are more precise ('waiting'); only use the file's coarse status without them.
+    if (a.statusSource !== 'hook' && file.status) {
+      const next = SESSION_FILE_STATUS[file.status] ?? 'idle'
+      if (next !== a.status) {
+        a.status = next
+        a.statusSince = file.statusUpdatedAt ?? Date.now()
+      }
+    }
+  }
+
+  /**
+   * Take over an external session: stop the outside process (caller confirmed), wait for it
+   * to exit, then resume the same session in a Corral-owned PTY.
+   */
+  async takeOver(agentId: string): Promise<Agent> {
+    const a = this.agents.get(agentId)
+    if (!a || a.owned) throw new Error('agent not found or already owned by Corral')
+    if (!a.sessionId || !a.accountId) throw new Error('session id or account unknown; cannot resume')
+    if (a.pid) {
+      try {
+        process.kill(a.pid, 'SIGTERM')
+      } catch {
+        /* already gone */
+      }
+      for (let i = 0; i < 50 && isAlive(a.pid); i++) await new Promise((r) => setTimeout(r, 100))
+      if (isAlive(a.pid)) throw new Error(`process ${a.pid} did not exit; close it in iTerm and retry`)
+    }
+    this.agents.delete(agentId)
+    return this.spawn({ accountId: a.accountId, cwd: a.cwd, resumeSessionId: a.sessionId, name: a.name })
+  }
+
+  private async accountForPid(pid: number, comm: string): Promise<string | null> {
+    if (comm === 'codex') return this.store.data.accounts.find((a) => a.kind === 'codex')?.id ?? null
+    const fromFile = this.readSessionFile(pid)
+    if (fromFile) return fromFile.accountId
+    try {
+      // `ps eww` shows the environment of the user's own processes.
+      const env = await sh('/bin/ps', ['eww', '-o', 'command=', '-p', String(pid)])
+      const m = env.match(/CLAUDE_CONFIG_DIR=(\S+)/)
+      if (!m) return null
+      return this.store.data.accounts.find((a) => a.configDir === m[1])?.id ?? null
+    } catch {
+      return null
+    }
+  }
+}
+
+interface ClaudeSessionFile {
+  pid: number
+  sessionId?: string
+  cwd?: string
+  name?: string
+  status?: string
+  statusUpdatedAt?: number
+  kind?: string
+}
+
+/** Observed values: 'busy', 'shell'; binary also contains idle/running/working/waiting. */
+const SESSION_FILE_STATUS: Record<string, AgentStatus> = {
+  busy: 'running',
+  running: 'running',
+  working: 'running',
+  waiting: 'waiting',
+  idle: 'idle',
+  shell: 'idle'
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function agentKind(comm: string): 'claude' | 'codex' | null {
+  if (/\bbg-/.test(comm)) return null // Claude Code background helpers
+  const base = basename(comm)
+  if (base === 'codex') return 'codex'
+  if (base === 'claude' || /\/claude\/versions\/[^/]+$/.test(comm)) return 'claude'
+  return null
+}
+
+async function processCwd(pid: number): Promise<string> {
+  try {
+    const out = await sh('/usr/sbin/lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'])
+    return out.split('\n').find((l) => l.startsWith('n'))?.slice(1) ?? ''
+  } catch {
+    return ''
+  }
+}

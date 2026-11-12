@@ -1,0 +1,252 @@
+import { type ChildProcess, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
+import type { Shell, ShellDefinition } from '../shared/types'
+import { resolveTools, sh } from './env'
+import type { Store } from './store'
+
+const LOG_LIMIT = 5000 // lines kept per defined shell
+
+interface Running {
+  proc: ChildProcess
+  startedAt: number
+  log: string[]
+  stopping: boolean
+}
+
+/**
+ * Three sources (requirements §7.1):
+ *  - defined: commands Corral starts and owns (logs, restart, auto-start, crash alerts)
+ *  - detected: anything else listening on a TCP port
+ *  - compose: one item per Docker Compose project
+ */
+export class ShellManager {
+  private running = new Map<string, Running>()
+  private detected: Shell[] = []
+  private compose: Shell[] = []
+
+  constructor(
+    private store: Store,
+    private emit: (event: string, data: unknown) => void,
+    private changed: () => void
+  ) {}
+
+  list(): Shell[] {
+    const renames = this.store.data.renames
+    const defined: Shell[] = this.store.data.shellDefs.map((d) => {
+      const r = this.running.get(d.id)
+      return {
+        id: d.id,
+        name: d.name,
+        source: 'defined',
+        running: !!r,
+        pid: r?.proc.pid,
+        ports: this.detected.filter((s) => s.pid === r?.proc.pid).flatMap((s) => s.ports),
+        cwd: d.cwd,
+        command: d.command,
+        startedAt: r?.startedAt,
+        autoStart: d.autoStart
+      }
+    })
+    const ownedPids = new Set(defined.map((s) => s.pid).filter(Boolean))
+    const detected = this.detected
+      .filter((s) => !ownedPids.has(s.pid))
+      .map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
+    const compose = this.compose.map((s) => ({ ...s, name: renames[s.id] ?? s.name }))
+    return [...defined, ...detected, ...compose]
+  }
+
+  // ---- defined commands -------------------------------------------------
+
+  define(def: Omit<ShellDefinition, 'id'>): ShellDefinition {
+    const full = { ...def, id: randomUUID() }
+    this.store.data.shellDefs.push(full)
+    this.store.save()
+    this.changed()
+    return full
+  }
+
+  async start(id: string): Promise<void> {
+    const def = this.store.data.shellDefs.find((d) => d.id === id)
+    if (!def || this.running.has(id)) return
+    const { PATH } = await resolveTools()
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH, ...def.env }
+    delete env.ELECTRON_RUN_AS_NODE
+    // Own process group so stop() can kill the whole tree (pnpm -> node, etc.).
+    const proc = spawn('/bin/zsh', ['-lc', def.command], { cwd: def.cwd, env, detached: true })
+    const r: Running = { proc, startedAt: Date.now(), log: [], stopping: false }
+    const onLine = (stream: 'out' | 'err') => (chunk: Buffer) => {
+      for (const line of chunk.toString().split('\n')) {
+        if (!line) continue
+        const entry = { shellId: id, ts: Date.now(), stream, line }
+        r.log.push(JSON.stringify(entry))
+        if (r.log.length > LOG_LIMIT) r.log.shift()
+        this.emit('shell.log', entry)
+      }
+    }
+    proc.stdout?.on('data', onLine('out'))
+    proc.stderr?.on('data', onLine('err'))
+    proc.on('exit', (code, signal) => {
+      this.running.delete(id)
+      this.changed()
+      if (!r.stopping) {
+        this.emit('shell.crashed', { shellId: id, name: def.name, code, signal })
+        if (def.restartOnCrash) setTimeout(() => void this.start(id), 2000)
+      }
+    })
+    this.running.set(id, r)
+    this.changed()
+  }
+
+  stop(id: string): void {
+    const r = this.running.get(id)
+    if (!r?.proc.pid) return
+    r.stopping = true
+    try {
+      process.kill(-r.proc.pid, 'SIGTERM')
+    } catch {
+      /* already gone */
+    }
+    setTimeout(() => {
+      if (this.running.get(id) === r && r.proc.pid) {
+        try {
+          process.kill(-r.proc.pid, 'SIGKILL')
+        } catch {
+          /* gone */
+        }
+      }
+    }, 5000)
+  }
+
+  async restart(id: string): Promise<void> {
+    const r = this.running.get(id)
+    if (r) {
+      await new Promise<void>((resolve) => {
+        r.proc.once('exit', () => resolve())
+        this.stop(id)
+      })
+    }
+    await this.start(id)
+  }
+
+  logs(id: string): unknown[] {
+    return (this.running.get(id)?.log ?? []).map((l) => JSON.parse(l))
+  }
+
+  /** Kill a process Corral did not start. The UI must confirm first. */
+  killPid(pid: number): void {
+    try {
+      process.kill(pid, 'SIGTERM')
+    } catch {
+      /* gone */
+    }
+  }
+
+  async autoStart(): Promise<void> {
+    for (const d of this.store.data.shellDefs) if (d.autoStart) await this.start(d.id)
+  }
+
+  stopAll(): void {
+    for (const id of this.running.keys()) this.stop(id)
+  }
+
+  // ---- detection ----------------------------------------------------------
+
+  async scanPorts(): Promise<void> {
+    let out = ''
+    try {
+      out = await sh('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcn'])
+    } catch (e) {
+      // lsof exits 1 when nothing matches
+      out = (e as { stdout?: string }).stdout ?? ''
+    }
+    const byPid = new Map<number, { cmd: string; ports: Set<number> }>()
+    let pid = 0
+    for (const line of out.split('\n')) {
+      const tag = line[0]
+      const val = line.slice(1)
+      if (tag === 'p') {
+        pid = Number(val)
+        if (!byPid.has(pid)) byPid.set(pid, { cmd: '', ports: new Set() })
+      } else if (tag === 'c') byPid.get(pid)!.cmd = val
+      else if (tag === 'n') {
+        const port = Number(val.split(':').pop())
+        if (port) byPid.get(pid)?.ports.add(port)
+      }
+    }
+    const stats = await processStats([...byPid.keys()])
+    this.detected = [...byPid].map(([pid, { cmd, ports }]) => {
+      const st = stats.get(pid)
+      const portList = [...ports].sort((a, b) => a - b)
+      return {
+        id: `detected:${cmd}:${portList[0] ?? pid}`,
+        name: cmd,
+        source: 'detected' as const,
+        running: true,
+        pid,
+        ports: portList,
+        command: st?.args,
+        startedAt: st?.startedAt,
+        cpu: st?.cpu,
+        memMB: st?.memMB
+      }
+    })
+    this.changed()
+  }
+
+  async scanCompose(): Promise<void> {
+    const { docker } = await resolveTools()
+    if (!docker) return
+    try {
+      const out = await sh(docker, ['compose', 'ls', '--all', '--format', 'json'], 8000)
+      const projects = JSON.parse(out) as { Name: string; Status: string; ConfigFiles: string }[]
+      this.compose = projects.map((p) => ({
+        id: `compose:${p.Name}`,
+        name: p.Name,
+        source: 'compose' as const,
+        running: p.Status.startsWith('running'),
+        ports: [],
+        cwd: p.ConfigFiles.split(',')[0]?.replace(/\/[^/]+$/, ''),
+        command: `docker compose -p ${p.Name}`,
+        // TODO: per-container list, ports and stats via `docker compose -p <name> ps --format json`.
+        containers: []
+      }))
+    } catch {
+      this.compose = [] // Docker not running
+    }
+    this.changed()
+  }
+
+  async composeAction(project: string, action: 'up' | 'stop' | 'restart'): Promise<void> {
+    const { docker } = await resolveTools()
+    if (!docker) throw new Error('docker not found')
+    const args = action === 'up' ? ['compose', '-p', project, 'up', '-d'] : ['compose', '-p', project, action]
+    await sh(docker, args, 120_000)
+    await this.scanCompose()
+  }
+}
+
+async function processStats(
+  pids: number[]
+): Promise<Map<number, { cpu: number; memMB: number; startedAt: number; args: string }>> {
+  const result = new Map<number, { cpu: number; memMB: number; startedAt: number; args: string }>()
+  if (!pids.length) return result
+  try {
+    // lstart is a fixed 5-token date ("Thu Nov 12 10:14:00 2026"), args is the rest of the line.
+    const out = await sh('/bin/ps', ['-o', 'pid=,%cpu=,rss=,lstart=,args=', '-p', pids.join(',')])
+    for (const line of out.split('\n')) {
+      const t = line.trim().split(/\s+/)
+      if (t.length < 8) continue
+      const [pid, cpu, rss, ...rest] = t
+      result.set(Number(pid), {
+        cpu: Number(cpu),
+        memMB: Math.round(Number(rss) / 1024),
+        startedAt: Date.parse(rest.slice(0, 5).join(' ')),
+        args: rest.slice(5).join(' ') || basename(String(pid))
+      })
+    }
+  } catch {
+    /* processes exited mid-scan */
+  }
+  return result
+}
