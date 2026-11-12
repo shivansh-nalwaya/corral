@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Agent, CorralState, Shell } from '../../../shared/types'
 import { inFolder, primaryPort, sortAgents } from '../useCorral'
 import { DRAG_MIME } from './Panes'
+import { Acct, Icon, composeIssues } from './ui'
 
 export type Selection =
   | { kind: 'agent'; id: string; sessionId?: string }
@@ -29,9 +30,10 @@ interface Props {
   /** whether an item is visible in one of several panes (shown with ▣) */
   onScreen: (s: Exclude<Selection, null>) => boolean
   onNewAgent: (folder?: string) => void
+  onSearch: () => void
 }
 
-export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Props) {
+export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSearch }: Props) {
   const [mode, setMode] = useState<Mode>(readMode)
   useEffect(() => {
     try {
@@ -81,7 +83,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
       <>
         <span className={`dot ${a.status}`} title={a.status} />
         {name}
-        {a.accountId && <span className={`badge acct-${a.accountId}`}>{a.accountId}</span>}
+        <Acct id={a.accountId} />
       </>
     )
     if (renaming === key)
@@ -105,11 +107,13 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
   const shellRow = (s: Shell) => {
     const key = `shell:${s.id}`
     const cls = `row ${isSel('shell', s.id) ? 'selected' : ''}`
+    const issues = s.source === 'compose' && s.running ? composeIssues(s).length : 0
     const inner = (name: React.ReactNode) => (
       <>
         <span className={`dot ${s.running ? 'idle' : 'off'}`} />
         {name}
-        <span className="row-meta mono">{s.source === 'compose' ? 'compose' : primaryPort(s)}</span>
+        {issues > 0 && <span className="count">{issues}</span>}
+        <span className="row-meta">{s.source === 'compose' ? 'compose' : primaryPort(s)}</span>
       </>
     )
     if (renaming === key)
@@ -143,12 +147,17 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
 
   return (
     <aside className="sidebar">
-      <div className="titlebar-drag sidebar-top" />
-      <div className="segmented">
-        <button className={mode === 'type' ? 'on' : ''} onClick={() => setMode('type')}>
+      <div className="titlebar-drag" />
+      <button className="search-btn" onClick={onSearch}>
+        {Icon.search()}
+        <span className="grow">Search</span>
+        <kbd>⌘K</kbd>
+      </button>
+      <div className="segmented wide" role="tablist">
+        <button role="tab" aria-selected={mode === 'type'} className={mode === 'type' ? 'on' : ''} onClick={() => setMode('type')}>
           By type
         </button>
-        <button className={mode === 'workspace' ? 'on' : ''} onClick={() => setMode('workspace')}>
+        <button role="tab" aria-selected={mode === 'workspace'} className={mode === 'workspace' ? 'on' : ''} onClick={() => setMode('workspace')}>
           By workspace
         </button>
       </div>
@@ -158,11 +167,11 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
           <>
             <Section title="Agents" meta={live ? `${live} live` : undefined} onAdd={() => onNewAgent()}>
               {agents.map(agentRow)}
-              {!agents.length && <p className="muted small pad">No agents running</p>}
+              {!agents.length && <p className="empty-note">No agents running</p>}
             </Section>
             <Section title="Shells">
               {state.shells.map(shellRow)}
-              {!state.shells.length && <p className="muted small pad">Nothing listening</p>}
+              {!state.shells.length && <p className="empty-note">Nothing listening</p>}
             </Section>
           </>
         ) : (
@@ -174,9 +183,9 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
                 return (
                   <div key={w.id} className="ws-group">
                     <button className={`row ${isSel('workspace', w.id) ? 'selected' : ''}`} onClick={(e) => onSelect({ kind: 'workspace', id: w.id }, { split: e.metaKey })}>
-                      <span className="ws-icon">{w.name.slice(0, 1).toUpperCase()}</span>
+                      <span className="glyph sm">{w.name.slice(0, 1).toUpperCase()}</span>
                       <span className="row-name">{w.name}</span>
-                      {(wsAgents.length > 0 || wsShells.some((s) => s.running)) && <span className="dot idle" />}
+                      {(wsAgents.length > 0 || wsShells.some((s) => s.running)) && <span className="dot idle sm" />}
                     </button>
                     <div className="ws-children">
                       {wsAgents.map(agentRow)}
@@ -185,7 +194,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
                   </div>
                 )
               })}
-              {!state.workspaces.length && <p className="muted small pad">Add a project folder with +</p>}
+              {!state.workspaces.length && <p className="empty-note">Add a project folder with +</p>}
             </Section>
             {(otherAgents.length > 0 || otherShells.length > 0) && (
               <Section title="Other">
@@ -197,37 +206,32 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Pr
         )}
       </div>
 
-      <button className={`row settings-row ${selection?.kind === 'settings' ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'settings' })}>
-        <GearIcon />
-        <span className="row-name">Settings</span>
-      </button>
+      <div className="sidebar-foot">
+        <button className={`row settings ${selection?.kind === 'settings' ? 'selected' : ''}`} onClick={(e) => onSelect({ kind: 'settings' }, { split: e.metaKey })}>
+          {Icon.sliders()}
+          <span className="row-name">Settings</span>
+        </button>
+      </div>
     </aside>
-  )
-}
-
-function GearIcon() {
-  return (
-    <svg className="row-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
   )
 }
 
 function Section({ title, meta, onAdd, children }: { title: string; meta?: string; onAdd?: () => void; children: React.ReactNode }) {
   return (
-    <section className="section">
-      <header>
-        <span>{title}</span>
-        {meta && <span className="section-meta">{meta}</span>}
-        {onAdd && (
-          <button className="icon-btn" onClick={onAdd} title={`Add to ${title}`}>
-            +
-          </button>
-        )}
-      </header>
+    <nav className="section" aria-label={title}>
+      <div className="section-head">
+        <span className="eyebrow">{title}</span>
+        <div>
+          {meta && <span className="live-pill">{meta}</span>}
+          {onAdd && (
+            <button className="icon-btn xs" onClick={onAdd} aria-label={`Add to ${title}`} title={`Add to ${title}`}>
+              {Icon.plus()}
+            </button>
+          )}
+        </div>
+      </div>
       {children}
-    </section>
+    </nav>
   )
 }
 

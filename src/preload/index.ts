@@ -14,7 +14,8 @@ const api: CorralApi = {
   openIn: (target, folder) => ipcRenderer.invoke('app:openIn', target, folder),
   openMain: () => ipcRenderer.invoke('app:openMain'),
   setDockHidden: (hidden) => ipcRenderer.invoke('app:setDockHidden', hidden),
-  quitAll: () => ipcRenderer.invoke('app:quitAll')
+  quitAll: () => ipcRenderer.invoke('app:quitAll'),
+  openExternal: (url) => ipcRenderer.invoke('app:openExternal', url)
 }
 
 contextBridge.exposeInMainWorld('corral', api)

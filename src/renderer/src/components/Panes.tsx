@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { type Content, type Edge, type Layout, type Leaf, type Node, closeLeaf, findLeaf, leaves, setRatio, splitLeaf } from '../layout'
+import { Icon } from './ui'
 
 /** MIME type for sidebar rows dragged onto panes. */
 export const DRAG_MIME = 'application/x-corral-item'
@@ -37,24 +38,25 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
 
   const toolbar = (leaf: Leaf) => (
     <div className="pane-tools">
-      <button className="pane-tool" title="Split right (⌘D)" onClick={() => onChange(splitLeaf(latest.current, leaf.id, 'right', null))}>
-        <SplitIcon dir="row" />
+      <button className="pane-tool" aria-label="Split right" title="Split right (⌘D)" onClick={() => onChange(splitLeaf(latest.current, leaf.id, 'right', null))}>
+        {Icon.splitRow({ size: 15 })}
       </button>
-      <button className="pane-tool" title="Split down (⇧⌘D)" onClick={() => onChange(splitLeaf(latest.current, leaf.id, 'bottom', null))}>
-        <SplitIcon dir="col" />
+      <button className="pane-tool" aria-label="Split down" title="Split down (⇧⌘D)" onClick={() => onChange(splitLeaf(latest.current, leaf.id, 'bottom', null))}>
+        {Icon.splitCol({ size: 15 })}
       </button>
       {multi && (
         <button
           className="pane-tool"
+          aria-label={layout.zoomed === leaf.id ? 'Restore' : 'Maximize'}
           title={layout.zoomed === leaf.id ? 'Restore (⇧⌘↩)' : 'Maximize (⇧⌘↩)'}
           onClick={() => onChange({ ...latest.current, zoomed: latest.current.zoomed === leaf.id ? null : leaf.id, focused: leaf.id })}
         >
-          {layout.zoomed === leaf.id ? <RestoreIcon /> : <MaximizeIcon />}
+          {layout.zoomed === leaf.id ? Icon.restore() : Icon.maximize()}
         </button>
       )}
       {(multi || leaf.content) && (
-        <button className="pane-tool" title="Close pane" onClick={() => onChange(closeLeaf(latest.current, leaf.id))}>
-          <CloseIcon />
+        <button className="pane-tool" aria-label="Close pane" title="Close pane" onClick={() => onChange(closeLeaf(latest.current, leaf.id))}>
+          {Icon.close({ size: 15 })}
         </button>
       )}
     </div>
@@ -99,18 +101,7 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
         {leaf.content ? (
           render(leaf, toolbar(leaf))
         ) : (
-          <div className="pane-empty-view">
-            <header className="detail-header">
-              <div className="header-text">
-                <h3 className="muted">Empty pane</h3>
-              </div>
-              <div className="header-actions">{toolbar(leaf)}</div>
-            </header>
-            <div className="empty small">
-              <p>Pick an agent or shell in the sidebar, or drag one here.</p>
-              <p className="hint">⌘-click a sidebar item to open it in a new split</p>
-            </div>
-          </div>
+          <PaneMessage toolbar={toolbar(leaf)} title="Empty pane" text="Pick an agent or shell in the sidebar, or drag one here." hint="⌘-click a sidebar item to open it in a new split" />
         )}
         {zone && <div className={`drop-zone ${zone}`} />}
       </div>
@@ -153,38 +144,27 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
     )
   }
 
-  return <div className="panes">{zoomedLeaf ? renderLeaf(zoomedLeaf) : renderNode(layout.root)}</div>
+  return <div className={`panes${multi && !zoomedLeaf ? ' multi' : ''}`}>{zoomedLeaf ? renderLeaf(zoomedLeaf) : renderNode(layout.root)}</div>
 }
 
-// 14px stroke icons
-const ico = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, 'aria-hidden': true }
-
-function SplitIcon({ dir }: { dir: 'row' | 'col' }) {
+/** Header plus a centred note, for empty panes and items that went away. */
+export function PaneMessage({ toolbar, title, text, hint }: { toolbar: ReactNode; title: string; text: string; hint?: string }) {
   return (
-    <svg {...ico}>
-      <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-      {dir === 'row' ? <path d="M8 2.5v11" /> : <path d="M1.5 8h13" />}
-    </svg>
-  )
-}
-function MaximizeIcon() {
-  return (
-    <svg {...ico}>
-      <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
-    </svg>
-  )
-}
-function RestoreIcon() {
-  return (
-    <svg {...ico}>
-      <path d="M13.5 6.5h-4v-4M2.5 9.5h4v4M9.5 6.5 14 2M6.5 9.5 2 14" />
-    </svg>
-  )
-}
-function CloseIcon() {
-  return (
-    <svg {...ico}>
-      <path d="m4 4 8 8M12 4l-8 8" />
-    </svg>
+    <div className="view">
+      <header className="view-header">
+        <div className="view-title">
+          <div className="view-title-text">
+            <div className="title-line">
+              <h1 className="muted">{title}</h1>
+            </div>
+          </div>
+        </div>
+        <div className="actions">{toolbar}</div>
+      </header>
+      <div className="empty-state">
+        <p>{text}</p>
+        {hint && <p className="muted" style={{ fontSize: 12.5 }}>{hint}</p>}
+      </div>
+    </div>
   )
 }

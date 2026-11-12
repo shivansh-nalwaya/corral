@@ -39,9 +39,7 @@ function createMainWindow(): void {
     minHeight: 560,
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
-    vibrancy: 'sidebar',
-    visualEffectState: 'followWindow',
-    backgroundColor: '#00000000',
+    backgroundColor: '#0C0D10',
     show: false,
     webPreferences
   })
@@ -67,9 +65,7 @@ function toggleMenuWindow(): void {
       show: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      vibrancy: 'popover',
-      visualEffectState: 'active',
-      backgroundColor: '#00000000',
+      backgroundColor: '#111317',
       roundedCorners: true,
       webPreferences
     })

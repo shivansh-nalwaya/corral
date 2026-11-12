@@ -3,7 +3,8 @@ import type { CorralState } from '../../shared/types'
 import { AgentView } from './components/AgentView'
 import { NewAgentDialog } from './components/NewAgentDialog'
 import { Palette } from './components/Palette'
-import { DRAG_MIME, Panes } from './components/Panes'
+import { Overview } from './components/Overview'
+import { PaneMessage, Panes } from './components/Panes'
 import { SettingsView } from './components/SettingsView'
 import { ShellView } from './components/ShellView'
 import { Sidebar, type Selection } from './components/Sidebar'
@@ -24,6 +25,9 @@ import {
   splitLeaf
 } from './layout'
 import { useCorralState } from './useCorral'
+import { Icon } from './components/ui'
+
+const SIDEBAR_KEY = 'corral.sidebar'
 
 export interface OpenOptions {
   /** open in a new split next to the focused pane instead of replacing it */
@@ -37,7 +41,28 @@ export function App() {
   const [layout, setLayoutState] = useState<Layout>(loadLayout)
   const [newAgentFolder, setNewAgentFolder] = useState<string | null | undefined>(undefined)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [sidebarHidden, setSidebarHidden] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === 'hidden'
+    } catch {
+      return false
+    }
+  })
+  const toggleSidebar = useCallback(
+    () =>
+      setSidebarHidden((h) => {
+        try {
+          localStorage.setItem(SIDEBAR_KEY, h ? 'shown' : 'hidden')
+        } catch {
+          /* per-viewer convenience only */
+        }
+        return !h
+      }),
+    []
+  )
 
+  const modalRef = useRef(false)
+  modalRef.current = paletteOpen || newAgentFolder !== undefined
   const layoutRef = useRef(layout)
   const setLayout = useCallback((l: Layout) => {
     layoutRef.current = l
@@ -110,7 +135,7 @@ export function App() {
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'k') {
         handled()
         setPaletteOpen(true)
-      } else if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'd') {
+      } else if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'd' && !modalRef.current) {
         handled()
         setLayout(splitLeaf(l, l.focused, e.shiftKey ? 'bottom' : 'right', null))
       } else if (e.metaKey && e.shiftKey && e.key === 'Enter') {
@@ -120,11 +145,14 @@ export function App() {
         handled()
         const next = neighbor(l.root, l.focused, ARROW_EDGE[e.key])
         if (next) setLayout({ ...l, focused: next, zoomed: l.zoomed ? next : null })
+      } else if (e.metaKey && !e.altKey && !e.shiftKey && e.key === '\\') {
+        handled()
+        toggleSidebar()
       } else if (e.key === 'Escape') setPaletteOpen(false)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [setLayout])
+  }, [setLayout, toggleSidebar])
 
   const all = leaves(layout.root)
   const focusedLeaf = findLeaf(layout.root, layout.focused)
@@ -147,17 +175,11 @@ export function App() {
     const focused = layout.focused === leaf.id
     if (!item) {
       return (
-        <div className="pane-empty-view">
-          <header className="detail-header">
-            <div className="header-text">
-              <h3 className="muted">{leaf.content?.kind === 'agent' ? 'Agent ended' : 'No longer available'}</h3>
-            </div>
-            <div className="header-actions">{toolbar}</div>
-          </header>
-          <div className="empty small">
-            <p>This {leaf.content?.kind ?? 'item'} is gone. Pick something else in the sidebar, or close the pane.</p>
-          </div>
-        </div>
+        <PaneMessage
+          toolbar={toolbar}
+          title={leaf.content?.kind === 'agent' ? 'Agent ended' : 'No longer available'}
+          text={`This ${leaf.content?.kind ?? 'item'} is gone. Pick something else in the sidebar, or close the pane.`}
+        />
       )
     }
     if (item.kind === 'agent') return <AgentView key={item.agent.id} agent={item.agent} state={state} onSelect={open} toolbar={toolbar} focused={focused} />
@@ -178,34 +200,36 @@ export function App() {
   const blank = layout.root.type === 'leaf' && !layout.root.content
 
   return (
-    <div className="app">
-      <Sidebar
-        state={state}
-        selection={selection}
-        onSelect={open}
-        onScreen={onScreen}
-        onNewAgent={(f) => setNewAgentFolder(f ?? null)}
-      />
+    <div className={`app${sidebarHidden ? ' sidebar-hidden' : ''}`}>
+      <button
+        className="icon-btn sm sidebar-toggle"
+        aria-label={sidebarHidden ? 'Show sidebar' : 'Hide sidebar'}
+        aria-pressed={!sidebarHidden}
+        title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (⌘\\)`}
+        onClick={toggleSidebar}
+      >
+        {Icon.sidebar()}
+      </button>
+      {!sidebarHidden && (
+        <Sidebar
+          state={state}
+          selection={selection}
+          onSelect={open}
+          onScreen={onScreen}
+          onNewAgent={(f) => setNewAgentFolder(f ?? null)}
+          onSearch={() => setPaletteOpen(true)}
+        />
+      )}
       <main className="detail">
         <div className="titlebar-drag" />
         {blank ? (
-          <div
-            className="empty"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              const raw = e.dataTransfer.getData(DRAG_MIME)
-              if (raw) open(JSON.parse(raw) as Content)
-            }}
-          >
-            <h1>Corral</h1>
-            <p>
-              {state.agents.length} agents · {state.shells.filter((s) => s.running).length} servers running
-            </p>
-            <button className="btn primary" onClick={() => setNewAgentFolder(null)}>
-              New agent
-            </button>
-            <p className="hint">⌥Space or ⌘K to search · ⌘D to split</p>
-          </div>
+          <Overview
+            state={state}
+            onSelect={open}
+            onNewAgent={() => setNewAgentFolder(null)}
+            onSplit={() => setLayout(splitLeaf(layoutRef.current, layoutRef.current.focused, 'right', null))}
+            onDropItem={(raw) => open(JSON.parse(raw) as Content)}
+          />
         ) : (
           <Panes layout={layout} onChange={setLayout} render={renderPane} onDrop={onDrop} />
         )}

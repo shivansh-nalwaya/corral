@@ -12,7 +12,6 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
 
   useEffect(() => {
     if (!host.current) return
-    const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
     const term = new XTerm({
       fontFamily: 'SF Mono, Menlo, monospace',
       fontSize: 13,
@@ -21,9 +20,7 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
       allowTransparency: true,
       macOptionIsMeta: true,
       scrollback: 10_000,
-      theme: dark
-        ? { background: '#00000000', foreground: '#e6e6e6', cursor: '#e6e6e6', selectionBackground: '#ffffff33' }
-        : { background: '#00000000', foreground: '#1d1d1f', cursor: '#1d1d1f', selectionBackground: '#0000001f' }
+      theme: { background: '#00000000', foreground: '#d9dbe0', cursor: '#ecedef', selectionBackground: '#3768f055' }
     })
     const fit = new FitAddon()
     term.loadAddon(fit)

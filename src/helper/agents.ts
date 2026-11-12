@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Agent, AgentStatus, SpawnAgentParams } from '../shared/types'
-import { resolveTools, sh } from './env'
+import { cleanEnv, resolveTools, sh } from './env'
 import type { PtyManager } from './pty'
 import type { Store } from './store'
 import { findTranscript, sessionStats } from './transcript'
@@ -52,11 +52,10 @@ export class AgentRegistry {
     const id = randomUUID()
     const name = p.name?.trim() || `${basename(p.cwd)}-${randomBytes(1).toString('hex')}`
     const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
+      ...cleanEnv(),
       PATH: tools.PATH,
       CORRAL_AGENT_ID: id
     }
-    delete env.ELECTRON_RUN_AS_NODE
 
     let file: string
     const args: string[] = []

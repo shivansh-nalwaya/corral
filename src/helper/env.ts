@@ -46,8 +46,26 @@ export async function resolveTools(): Promise<ToolPaths> {
   return cached
 }
 
+/**
+ * process.env without the markers a parent Claude Code session leaves behind. When Corral is
+ * launched from inside a Claude Code session (e.g. `npm run dev` in an agent's terminal), the
+ * helper inherits CLAUDECODE, CLAUDE_CODE_CHILD_SESSION, CLAUDE_CODE_SESSION_ID, its messaging
+ * socket, etc. Agents spawned with those think they are sub-sessions and turn off transcript
+ * saving, so strip them; Corral sets CLAUDE_CONFIG_DIR per account itself.
+ */
+export function cleanEnv(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined) continue
+    if (k.startsWith('CLAUDE_CODE_') || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k === 'CLAUDE_CONFIG_DIR') continue
+    if (k === 'ELECTRON_RUN_AS_NODE') continue
+    env[k] = v
+  }
+  return env
+}
+
 export async function sh(cmd: string, args: string[], timeout = 5_000): Promise<string> {
   const { PATH } = await resolveTools()
-  const { stdout } = await run(cmd, args, { timeout, env: { ...process.env, PATH }, maxBuffer: 8 * 1024 * 1024 })
+  const { stdout } = await run(cmd, args, { timeout, env: { ...cleanEnv(), PATH }, maxBuffer: 8 * 1024 * 1024 })
   return stdout
 }

@@ -66,7 +66,7 @@ const shells = new ShellManager(store, broadcast, changed)
 function state(): CorralState {
   return {
     accounts: store.data.accounts,
-    agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd) })),
+    agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd), tasks: shells.tasksFor(a.pid) })),
     shells: shells.list(new Set(agents.list().flatMap((a) => (a.pid ? [a.pid] : [])))),
     hiddenShells: shells.hiddenList(),
     workspaces: store.data.workspaces,
@@ -135,6 +135,15 @@ const handlers: Record<string, Handler> = {
   'workspace.add': (p: Omit<Workspace, 'id'>) => {
     const ws = { ...p, id: crypto.randomUUID() }
     store.data.workspaces.push(ws)
+    store.save()
+    changed()
+    return ws
+  },
+  'workspace.update': (p: { id: string; name?: string; folder?: string }) => {
+    const ws = store.data.workspaces.find((w) => w.id === p.id)
+    if (!ws) throw new Error('Workspace not found')
+    if (p.name?.trim()) ws.name = p.name.trim()
+    if (p.folder) ws.folder = p.folder
     store.save()
     changed()
     return ws

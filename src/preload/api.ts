@@ -7,4 +7,6 @@ export interface CorralApi {
   openMain(): Promise<void>
   setDockHidden(hidden: boolean): Promise<void>
   quitAll(): Promise<void>
+  /** http(s) URLs only */
+  openExternal(url: string): Promise<void>
 }

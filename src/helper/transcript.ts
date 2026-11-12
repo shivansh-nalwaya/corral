@@ -1,6 +1,6 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, readdirSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SessionStats } from '../shared/types'
+import type { SessionStats, SubagentInfo } from '../shared/types'
 
 // Session token counts, cost and context % from Claude Code transcripts (requirements U5,
 // open decision 4). Transcripts live at <configDir>/projects/<cwd-slug>/<sessionId>.jsonl;
@@ -154,18 +154,22 @@ export function sessionStats(transcript: string): SessionStats | undefined {
   const main = readNew(transcript)
   if (!main) return undefined
   const all = [main]
+  const subagents: SubagentInfo[] = []
   const subDir = join(transcript.replace(/\.jsonl$/, ''), 'subagents')
   try {
     for (const f of readdirSync(subDir)) {
       if (!f.endsWith('.jsonl')) continue
       const s = readNew(join(subDir, f))
       if (s) all.push(s)
+      const info = subagentInfo(join(subDir, f))
+      if (info) subagents.push(info)
     }
   } catch {
     /* no subagents */
   }
 
-  const stats: SessionStats = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, costUSD: 0 }
+  subagents.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+  const stats: SessionStats = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, costUSD: 0, subagents }
   for (const st of all) {
     for (const { model, usage: u } of st.byMessage.values()) {
       stats.input += u.input_tokens ?? 0
@@ -183,4 +187,26 @@ export function sessionStats(transcript: string): SessionStats | undefined {
     stats.contextWindow = contextWindow(main.last.model)
   }
   return stats
+}
+
+/** Claude Code writes agent-<id>.meta.json next to each subagent transcript. */
+function subagentInfo(jsonl: string): SubagentInfo | null {
+  try {
+    const st = statSync(jsonl)
+    const meta = JSON.parse(readFileSync(jsonl.replace(/\.jsonl$/, '.meta.json'), 'utf8')) as {
+      agentType?: string
+      description?: string
+      finished?: boolean
+    }
+    return {
+      id: jsonl.split('/').pop()!.replace(/^agent-|\.jsonl$/g, ''),
+      description: meta.description ?? 'Sub-agent',
+      agentType: meta.agentType ?? 'agent',
+      finished: meta.finished ?? false,
+      startedAt: st.birthtimeMs || undefined,
+      updatedAt: st.mtimeMs
+    }
+  } catch {
+    return null
+  }
 }

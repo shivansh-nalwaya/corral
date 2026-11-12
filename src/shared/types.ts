@@ -31,6 +31,26 @@ export interface Agent {
   stats?: SessionStats
   /** TCP ports listened on by this agent's process tree or by processes in its folder */
   ports?: number[]
+  /** listening processes started by this agent (descendants of its pid) */
+  tasks?: AgentTask[]
+}
+
+export interface AgentTask {
+  pid: number
+  command: string
+  ports: number[]
+  startedAt?: number
+  /** the detected shell for this process, for linking */
+  shellId: string
+}
+
+export interface SubagentInfo {
+  id: string
+  description: string
+  agentType: string
+  finished: boolean
+  startedAt?: number
+  updatedAt?: number
 }
 
 export interface SessionStats {
@@ -44,6 +64,8 @@ export interface SessionStats {
   /** tokens in the last main-chain request (input + cache + output) */
   contextTokens?: number
   contextWindow?: number
+  /** most recent first */
+  subagents?: SubagentInfo[]
 }
 
 export type PermissionMode = 'default' | 'skip'

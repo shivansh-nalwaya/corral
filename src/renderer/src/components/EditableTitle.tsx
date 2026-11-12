@@ -6,7 +6,7 @@ export function EditableTitle({ value, onSave }: { value: string; onSave: (v: st
   const [draft, setDraft] = useState(value)
   if (!editing) {
     return (
-      <h2
+      <h1
         title="Double-click to rename"
         onDoubleClick={() => {
           setDraft(value)
@@ -14,10 +14,7 @@ export function EditableTitle({ value, onSave }: { value: string; onSave: (v: st
         }}
       >
         {value}
-        <span className="rename-hint" aria-hidden="true">
-          ✎
-        </span>
-      </h2>
+      </h1>
     )
   }
   const commit = () => {

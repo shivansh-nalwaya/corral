@@ -2,8 +2,8 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename } from 'node:path'
-import type { Shell, ShellDefinition } from '../shared/types'
-import { resolveTools, sh } from './env'
+import type { AgentTask, Shell, ShellDefinition } from '../shared/types'
+import { cleanEnv, resolveTools, sh } from './env'
 import type { Store } from './store'
 
 const LOG_LIMIT = 5000 // lines kept per defined shell
@@ -94,8 +94,7 @@ export class ShellManager {
     const def = this.store.data.shellDefs.find((d) => d.id === id)
     if (!def || this.running.has(id)) return
     const { PATH } = await resolveTools()
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH, ...def.env }
-    delete env.ELECTRON_RUN_AS_NODE
+    const env: NodeJS.ProcessEnv = { ...cleanEnv(), PATH, ...def.env }
     // Own process group so stop() can kill the whole tree (pnpm -> node, etc.).
     const proc = spawn('/bin/zsh', ['-lc', def.command], { cwd: def.cwd, env, detached: true })
     const r: Running = { proc, startedAt: Date.now(), log: [], stopping: false }
@@ -236,6 +235,18 @@ export class ShellManager {
       if ((rootPid && descends(s.pid)) || inFolder(s.cwd)) for (const port of s.ports) ports.add(port)
     }
     return [...ports].sort((a, b) => a - b)
+  }
+
+  /** Listening processes descended from `rootPid` (servers an agent started). */
+  tasksFor(rootPid: number | undefined): AgentTask[] {
+    if (!rootPid) return []
+    const descends = (pid?: number) => {
+      for (let p = this.parents.get(pid ?? 0), hops = 0; p && p > 1 && hops < 64; p = this.parents.get(p), hops++) if (p === rootPid) return true
+      return false
+    }
+    return this.detected
+      .filter((s) => s.pid !== rootPid && descends(s.pid))
+      .map((s) => ({ pid: s.pid!, command: s.command ?? s.name, ports: s.ports, startedAt: s.startedAt, shellId: s.id }))
   }
 
   async scanCompose(): Promise<void> {
