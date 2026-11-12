@@ -5,13 +5,14 @@
   "description": "One place for your AI coding agents and local servers on macOS.",
   "main": "out/main/index.js",
   "scripts": {
+    "predev": "node scripts/brand-dev-electron.mjs",
     "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "helper": "ELECTRON_RUN_AS_NODE=1 electron out/main/helper.js",
     "dist": "electron-vite build && electron-builder --mac --dir",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps && node scripts/brand-dev-electron.mjs"
   },
   "dependencies": {
     "node-pty": "1.1.0"
@@ -34,6 +35,7 @@
   "build": {
     "appId": "dev.corral.app",
     "productName": "Corral",
+    "icon": "resources/icon.icns",
     "files": [
       "out/**",
       "resources/**"

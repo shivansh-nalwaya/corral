@@ -4,6 +4,8 @@ import type { CorralState } from '../shared/types'
 import { HelperClient, helperPaths } from './helperClient'
 
 const isDev = !!process.env.ELECTRON_RENDERER_URL
+// Menu items ("Quit Corral", "Hide Corral") use app.name; in dev it would be the package name.
+app.setName('Corral')
 const paths = helperPaths(app.getAppPath(), app.isPackaged)
 const helper = new HelperClient(paths.script, paths.resources)
 
