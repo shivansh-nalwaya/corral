@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Agent, CorralState, Shell } from '../../../shared/types'
 import { inFolder, primaryPort, sortAgents } from '../useCorral'
+import { DRAG_MIME } from './Panes'
 
 export type Selection =
-  | { kind: 'agent'; id: string }
+  | { kind: 'agent'; id: string; sessionId?: string }
   | { kind: 'shell'; id: string }
   | { kind: 'workspace'; id: string }
   | { kind: 'settings' }
@@ -23,11 +24,14 @@ function readMode(): Mode {
 interface Props {
   state: CorralState
   selection: Selection
-  onSelect: (s: Selection) => void
+  /** ⌘-click passes { split: true } to open next to the focused pane */
+  onSelect: (s: Selection, opts?: { split?: boolean }) => void
+  /** whether an item is visible in one of several panes (shown with ▣) */
+  onScreen: (s: Exclude<Selection, null>) => boolean
   onNewAgent: (folder?: string) => void
 }
 
-export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
+export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent }: Props) {
   const [mode, setMode] = useState<Mode>(readMode)
   useEffect(() => {
     try {
@@ -45,9 +49,15 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
     void window.corral.request('agent.rename', { key: a.sessionId ?? a.id, name })
   const renameShell = (s: Shell, name: string) => void window.corral.request('shell.rename', { id: s.id, name })
 
+  // Click opens in the focused pane, ⌘-click in a new split; drag onto a pane to place it.
   // Double-click a row, or press Enter / F2 on a selected row (Finder-style), to rename it.
-  const rowProps = (key: string, sel: Selection) => ({
-    onClick: () => onSelect(sel),
+  const rowProps = (key: string, sel: Exclude<Selection, null>) => ({
+    onClick: (e: React.MouseEvent) => onSelect(sel, { split: e.metaKey }),
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(DRAG_MIME, JSON.stringify(sel))
+      e.dataTransfer.effectAllowed = 'move'
+    },
     onDoubleClick: () => setRenaming(key),
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === 'F2') {
@@ -55,8 +65,14 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
         setRenaming(key)
       }
     },
-    title: 'Double-click to rename'
+    title: 'Click to open · ⌘-click to open in a split · drag onto a pane · double-click to rename'
   })
+  const screenMark = (sel: Exclude<Selection, null>) =>
+    onScreen(sel) && (
+      <span className="on-screen" title="Open in a pane">
+        ▣
+      </span>
+    )
 
   const agentRow = (a: Agent) => {
     const key = `agent:${a.id}`
@@ -75,8 +91,13 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
         </div>
       )
     return (
-      <button key={a.id} className={cls} {...rowProps(key, { kind: 'agent', id: a.id })}>
-        {inner(<span className="row-name">{a.name}</span>)}
+      <button key={a.id} className={cls} {...rowProps(key, { kind: 'agent', id: a.id, sessionId: a.sessionId })}>
+        {inner(
+          <>
+            <span className="row-name">{a.name}</span>
+            {screenMark({ kind: 'agent', id: a.id, sessionId: a.sessionId })}
+          </>
+        )}
       </button>
     )
   }
@@ -99,7 +120,12 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
       )
     return (
       <button key={s.id} className={cls} {...rowProps(key, { kind: 'shell', id: s.id })}>
-        {inner(<span className="row-name">{s.name}</span>)}
+        {inner(
+          <>
+            <span className="row-name">{s.name}</span>
+            {screenMark({ kind: 'shell', id: s.id })}
+          </>
+        )}
       </button>
     )
   }
@@ -147,7 +173,7 @@ export function Sidebar({ state, selection, onSelect, onNewAgent }: Props) {
                 const wsShells = state.shells.filter((s) => inFolder(s.cwd, w.folder))
                 return (
                   <div key={w.id} className="ws-group">
-                    <button className={`row ${isSel('workspace', w.id) ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'workspace', id: w.id })}>
+                    <button className={`row ${isSel('workspace', w.id) ? 'selected' : ''}`} onClick={(e) => onSelect({ kind: 'workspace', id: w.id }, { split: e.metaKey })}>
                       <span className="ws-icon">{w.name.slice(0, 1).toUpperCase()}</span>
                       <span className="row-name">{w.name}</span>
                       {(wsAgents.length > 0 || wsShells.some((s) => s.running)) && <span className="dot idle" />}

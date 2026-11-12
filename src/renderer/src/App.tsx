@@ -1,51 +1,202 @@
-import { useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import type { CorralState } from '../../shared/types'
 import { AgentView } from './components/AgentView'
 import { NewAgentDialog } from './components/NewAgentDialog'
 import { Palette } from './components/Palette'
+import { DRAG_MIME, Panes } from './components/Panes'
 import { SettingsView } from './components/SettingsView'
 import { ShellView } from './components/ShellView'
 import { Sidebar, type Selection } from './components/Sidebar'
 import { WorkspaceView } from './components/WorkspaceView'
+import {
+  type Content,
+  type Edge,
+  type Layout,
+  type Leaf,
+  closeLeaf,
+  findLeaf,
+  leafShowing,
+  leaves,
+  loadLayout,
+  neighbor,
+  saveLayout,
+  setContent,
+  splitLeaf
+} from './layout'
 import { useCorralState } from './useCorral'
+
+export interface OpenOptions {
+  /** open in a new split next to the focused pane instead of replacing it */
+  split?: boolean
+}
+
+const ARROW_EDGE: Record<string, Edge> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
 export function App() {
   const state = useCorralState()
-  const [selection, setSelection] = useState<Selection>(null)
+  const [layout, setLayoutState] = useState<Layout>(loadLayout)
   const [newAgentFolder, setNewAgentFolder] = useState<string | null | undefined>(undefined)
   const [paletteOpen, setPaletteOpen] = useState(false)
 
-  useEffect(() => window.corral.on('palette:open', () => setPaletteOpen(true)), [])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key === 'k') setPaletteOpen(true)
-      if (e.key === 'Escape') setPaletteOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+  const layoutRef = useRef(layout)
+  const setLayout = useCallback((l: Layout) => {
+    layoutRef.current = l
+    setLayoutState(l)
+    saveLayout(l)
   }, [])
 
-  const agent = selection?.kind === 'agent' ? state.agents.find((a) => a.id === selection.id) : undefined
-  const shell = selection?.kind === 'shell' ? state.shells.find((s) => s.id === selection.id) : undefined
-  const workspace = selection?.kind === 'workspace' ? state.workspaces.find((w) => w.id === selection.id) : undefined
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  /** Resolve a pane's content to the live item (agents also by session id). */
+  const resolve = (c: Content | null, s: CorralState = state) => {
+    if (!c) return null
+    if (c.kind === 'agent') {
+      const agent = s.agents.find((a) => a.id === c.id) ?? (c.sessionId ? s.agents.find((a) => a.sessionId === c.sessionId) : undefined)
+      return agent ? { kind: 'agent' as const, agent } : null
+    }
+    if (c.kind === 'shell') {
+      const shell = s.shells.find((x) => x.id === c.id)
+      return shell ? { kind: 'shell' as const, shell } : null
+    }
+    if (c.kind === 'workspace') {
+      const workspace = s.workspaces.find((w) => w.id === c.id)
+      return workspace ? { kind: 'workspace' as const, workspace } : null
+    }
+    return { kind: 'settings' as const }
+  }
+
+  /** Show an item. Each item appears in at most one pane: if it is already on screen, focus it. */
+  const open = useCallback(
+    (sel: Selection, opts: OpenOptions = {}) => {
+      if (!sel) return
+      let content: Content = sel
+      if (sel.kind === 'agent' && !sel.sessionId) {
+        const a = stateRef.current.agents.find((x) => x.id === sel.id)
+        if (a?.sessionId) content = { ...sel, sessionId: a.sessionId }
+      }
+      const l = layoutRef.current
+      const existing = leafShowing(l.root, content)
+      if (existing) {
+        setLayout({ ...l, focused: existing.id, zoomed: l.zoomed && l.zoomed !== existing.id ? null : l.zoomed })
+        return
+      }
+      const focused = findLeaf(l.root, l.focused)
+      if (opts.split && focused?.content) setLayout(splitLeaf(l, l.focused, 'right', content))
+      else setLayout({ ...setContent(l, l.focused, content), focused: l.focused })
+    },
+    [setLayout]
+  )
+
+  const onDrop = (leafId: string, zone: Edge | 'center', content: Content) => {
+    let l = layoutRef.current
+    const existing = leafShowing(l.root, content)
+    if (existing?.id === leafId) return setLayout({ ...l, focused: leafId })
+    // Moving an item that is already on screen: take it out of its old pane first.
+    if (existing) l = closeLeaf(l, existing.id)
+    if (!findLeaf(l.root, leafId)) return setLayout(l)
+    setLayout(zone === 'center' ? { ...setContent(l, leafId, content), focused: leafId } : splitLeaf(l, leafId, zone, content))
+  }
+
+  useEffect(() => window.corral.on('palette:open', () => setPaletteOpen(true)), [])
+  useEffect(() => {
+    // Capture phase so shortcuts work while a terminal has focus.
+    const onKey = (e: KeyboardEvent) => {
+      const l = layoutRef.current
+      const handled = () => {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        handled()
+        setPaletteOpen(true)
+      } else if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'd') {
+        handled()
+        setLayout(splitLeaf(l, l.focused, e.shiftKey ? 'bottom' : 'right', null))
+      } else if (e.metaKey && e.shiftKey && e.key === 'Enter') {
+        handled()
+        if (leaves(l.root).length > 1) setLayout({ ...l, zoomed: l.zoomed ? null : l.focused })
+      } else if (e.metaKey && e.altKey && ARROW_EDGE[e.key]) {
+        handled()
+        const next = neighbor(l.root, l.focused, ARROW_EDGE[e.key])
+        if (next) setLayout({ ...l, focused: next, zoomed: l.zoomed ? next : null })
+      } else if (e.key === 'Escape') setPaletteOpen(false)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [setLayout])
+
+  const all = leaves(layout.root)
+  const focusedLeaf = findLeaf(layout.root, layout.focused)
+  const focusedItem = resolve(focusedLeaf?.content ?? null)
+  // Sidebar highlight follows the focused pane, with the live id.
+  const selection: Selection =
+    focusedItem?.kind === 'agent'
+      ? { kind: 'agent', id: focusedItem.agent.id }
+      : focusedItem?.kind === 'shell'
+        ? { kind: 'shell', id: focusedItem.shell.id }
+        : focusedItem?.kind === 'workspace'
+          ? { kind: 'workspace', id: focusedItem.workspace.id }
+          : focusedItem?.kind === 'settings'
+            ? { kind: 'settings' }
+            : null
+  const onScreen = (c: Content) => all.length > 1 && !!leafShowing(layout.root, c)
+
+  const renderPane = (leaf: Leaf, toolbar: ReactNode) => {
+    const item = resolve(leaf.content)
+    const focused = layout.focused === leaf.id
+    if (!item) {
+      return (
+        <div className="pane-empty-view">
+          <header className="detail-header">
+            <div className="header-text">
+              <h3 className="muted">{leaf.content?.kind === 'agent' ? 'Agent ended' : 'No longer available'}</h3>
+            </div>
+            <div className="header-actions">{toolbar}</div>
+          </header>
+          <div className="empty small">
+            <p>This {leaf.content?.kind ?? 'item'} is gone. Pick something else in the sidebar, or close the pane.</p>
+          </div>
+        </div>
+      )
+    }
+    if (item.kind === 'agent') return <AgentView key={item.agent.id} agent={item.agent} state={state} onSelect={open} toolbar={toolbar} focused={focused} />
+    if (item.kind === 'shell') return <ShellView key={item.shell.id} shell={item.shell} toolbar={toolbar} />
+    if (item.kind === 'workspace')
+      return (
+        <WorkspaceView
+          workspace={item.workspace}
+          state={state}
+          onSelect={open}
+          onNewAgent={() => setNewAgentFolder(item.workspace.folder)}
+          toolbar={toolbar}
+        />
+      )
+    return <SettingsView state={state} toolbar={toolbar} />
+  }
+
+  const blank = layout.root.type === 'leaf' && !layout.root.content
 
   return (
     <div className="app">
-      <Sidebar state={state} selection={selection} onSelect={setSelection} onNewAgent={(f) => setNewAgentFolder(f ?? null)} />
+      <Sidebar
+        state={state}
+        selection={selection}
+        onSelect={open}
+        onScreen={onScreen}
+        onNewAgent={(f) => setNewAgentFolder(f ?? null)}
+      />
       <main className="detail">
         <div className="titlebar-drag" />
-        {agent && <AgentView key={agent.id} agent={agent} state={state} onSelect={setSelection} />}
-        {shell && <ShellView key={shell.id} shell={shell} />}
-        {workspace && (
-          <WorkspaceView
-            workspace={workspace}
-            state={state}
-            onSelect={setSelection}
-            onNewAgent={() => setNewAgentFolder(workspace.folder)}
-          />
-        )}
-        {selection?.kind === 'settings' && <SettingsView state={state} />}
-        {!agent && !shell && !workspace && selection?.kind !== 'settings' && (
-          <div className="empty">
+        {blank ? (
+          <div
+            className="empty"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const raw = e.dataTransfer.getData(DRAG_MIME)
+              if (raw) open(JSON.parse(raw) as Content)
+            }}
+          >
             <h1>Corral</h1>
             <p>
               {state.agents.length} agents · {state.shells.filter((s) => s.running).length} servers running
@@ -53,8 +204,10 @@ export function App() {
             <button className="btn primary" onClick={() => setNewAgentFolder(null)}>
               New agent
             </button>
-            <p className="hint">⌥Space or ⌘K to search</p>
+            <p className="hint">⌥Space or ⌘K to search · ⌘D to split</p>
           </div>
+        ) : (
+          <Panes layout={layout} onChange={setLayout} render={renderPane} onDrop={onDrop} />
         )}
       </main>
       {newAgentFolder !== undefined && (
@@ -64,11 +217,11 @@ export function App() {
           onClose={() => setNewAgentFolder(undefined)}
           onCreated={(id) => {
             setNewAgentFolder(undefined)
-            setSelection({ kind: 'agent', id })
+            open({ kind: 'agent', id })
           }}
         />
       )}
-      {paletteOpen && <Palette state={state} onClose={() => setPaletteOpen(false)} onSelect={setSelection} />}
+      {paletteOpen && <Palette state={state} onClose={() => setPaletteOpen(false)} onSelect={open} />}
     </div>
   )
 }

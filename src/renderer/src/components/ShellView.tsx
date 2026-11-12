@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Shell } from '../../../shared/types'
 import { since } from '../useCorral'
 import { EditableTitle } from './EditableTitle'
@@ -10,7 +10,7 @@ interface LogEntry {
   line: string
 }
 
-export function ShellView({ shell }: { shell: Shell }) {
+export function ShellView({ shell, toolbar }: { shell: Shell; toolbar?: ReactNode }) {
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [filter, setFilter] = useState<'all' | 'err'>('all')
   const bottom = useRef<HTMLDivElement>(null)
@@ -107,6 +107,7 @@ export function ShellView({ shell }: { shell: Shell }) {
                 {busy === 'up' ? 'Starting…' : 'Start'}
               </button>
             ))}
+          {toolbar}
         </div>
       </header>
 
@@ -127,14 +128,16 @@ export function ShellView({ shell }: { shell: Shell }) {
       <div className="glass pane logs">
         <header className="logs-header">
           <span>{shell.source === 'compose' ? 'Containers' : 'Logs'}</span>
-          <div className="segmented small" hidden={shell.source === 'compose'}>
-            <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-              All
-            </button>
-            <button className={filter === 'err' ? 'on' : ''} onClick={() => setFilter('err')}>
-              Errors
-            </button>
-          </div>
+          {shell.source !== 'compose' && (
+            <div className="segmented small">
+              <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
+                All
+              </button>
+              <button className={filter === 'err' ? 'on' : ''} onClick={() => setFilter('err')}>
+                Errors
+              </button>
+            </div>
+          )}
         </header>
         {shell.source === 'detected' ? (
           <p className="muted small pad">Logs are only available for commands Corral starts. Add this as a defined command to capture them.</p>

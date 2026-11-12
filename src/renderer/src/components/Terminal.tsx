@@ -4,8 +4,11 @@ import { useEffect, useRef } from 'react'
 import type { PtyData } from '../../../shared/types'
 
 /** xterm.js view attached to a PTY owned by corrald. Reattaches with scrollback on mount. */
-export function Terminal({ ptyId }: { ptyId: string }) {
+export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
+  const termRef = useRef<XTerm | null>(null)
+  const focusedRef = useRef(focused)
+  focusedRef.current = focused
 
   useEffect(() => {
     if (!host.current) return
@@ -57,16 +60,23 @@ export function Terminal({ ptyId }: { ptyId: string }) {
     const input = term.onData((data) => void window.corral.request('pty.write', { ptyId, data }))
     const ro = new ResizeObserver(resize)
     ro.observe(host.current)
-    term.focus()
+    termRef.current = term
+    if (focusedRef.current) term.focus()
 
     return () => {
       ro.disconnect()
       input.dispose()
       offData()
       offExit()
+      termRef.current = null
       term.dispose()
     }
   }, [ptyId])
+
+  // Moving pane focus (click, ⌘⌥-arrows) hands the keyboard to this terminal.
+  useEffect(() => {
+    if (focused) termRef.current?.focus()
+  }, [focused])
 
   return <div className="terminal" ref={host} />
 }

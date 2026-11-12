@@ -126,7 +126,8 @@ input {
   padding: 44px 18px 18px;
   overflow: hidden;
 }
-.detail > div:not(.titlebar-drag) {
+.detail > .empty,
+.pane-leaf > div:not(.drop-zone) {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -693,4 +694,182 @@ body[data-view='menubar'] #root {
 }
 .container-row .muted {
   margin-left: auto;
+}
+
+/* ---------- split panes ---------- */
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.pane-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.pane-split.is-row {
+  flex-direction: row;
+}
+.pane-split.is-col {
+  flex-direction: column;
+}
+.pane-slot {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.pane-leaf {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(var(--radius) + 4px);
+  outline: 1.5px solid transparent;
+  outline-offset: -1px;
+  transition: outline-color 0.12s;
+}
+.pane-leaf.compact {
+  padding: 8px;
+}
+.pane-leaf.focused {
+  outline-color: color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
+.pane-divider {
+  flex: 0 0 8px;
+  position: relative;
+  z-index: 2;
+  -webkit-app-region: no-drag;
+}
+.pane-divider.is-row {
+  cursor: col-resize;
+}
+.pane-divider.is-col {
+  cursor: row-resize;
+}
+.pane-divider::after {
+  content: '';
+  position: absolute;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.pane-divider.is-row::after {
+  inset: 10% 3px;
+}
+.pane-divider.is-col::after {
+  inset: 3px 10%;
+}
+.pane-divider:hover::after,
+.resizing-row .pane-divider.is-row::after,
+.resizing-col .pane-divider.is-col::after {
+  opacity: 0.6;
+}
+body.resizing-row,
+body.resizing-row * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body.resizing-col,
+body.resizing-col * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+.pane-tools {
+  display: flex;
+  gap: 2px;
+  margin-left: 2px;
+}
+.pane-tool {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--text-2);
+}
+.pane-tool:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.drop-zone {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.drop-zone.center {
+  inset: 6px;
+}
+.drop-zone.left {
+  inset: 6px 50% 6px 6px;
+}
+.drop-zone.right {
+  inset: 6px 6px 6px 50%;
+}
+.drop-zone.top {
+  inset: 6px 6px 50% 6px;
+}
+.drop-zone.bottom {
+  inset: 50% 6px 6px 6px;
+}
+
+.pane-empty-view h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* compact: several panes on screen */
+.compact-only {
+  display: none;
+}
+.pane-leaf.compact .compact-only {
+  display: inline;
+}
+.pane-leaf.compact .cards,
+.pane-leaf.compact .hide-compact {
+  display: none !important;
+}
+.pane-leaf.compact .detail-header {
+  gap: 8px;
+}
+.pane-leaf.compact .detail-header h2 {
+  font-size: 15px;
+}
+.pane-leaf.compact .header-text {
+  min-width: 0;
+}
+.pane-leaf.compact .header-text p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-leaf.compact .header-actions {
+  gap: 4px;
+  flex-shrink: 0;
+}
+.pane-leaf.compact .header-actions .btn {
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+.pane-leaf.compact .dot.lg {
+  transform: scale(0.75);
+}
+.pane-leaf.compact > div {
+  gap: 10px;
+}
+
+.on-screen {
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1;
 }

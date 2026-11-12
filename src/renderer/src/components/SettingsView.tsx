@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import type { CorralState } from '../../../shared/types'
 
 interface Settings {
@@ -7,7 +7,7 @@ interface Settings {
   paletteShortcut: string
 }
 
-export function SettingsView({ state }: { state: CorralState }) {
+export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [hooks, setHooks] = useState<{ accountId: string; installed: boolean }[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +41,7 @@ export function SettingsView({ state }: { state: CorralState }) {
         <div className="header-text">
           <h2>Settings</h2>
         </div>
+        <div className="header-actions">{toolbar}</div>
       </header>
 
       <div className="glass pane form">

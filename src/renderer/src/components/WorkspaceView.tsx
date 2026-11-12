@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { CorralState, Workspace } from '../../../shared/types'
 import { STATUS_LABEL, inFolder, primaryPort, since, sortAgents } from '../useCorral'
 import type { Selection } from './Sidebar'
@@ -7,9 +8,10 @@ interface Props {
   state: CorralState
   onSelect: (s: Selection) => void
   onNewAgent: () => void
+  toolbar?: ReactNode
 }
 
-export function WorkspaceView({ workspace, state, onSelect, onNewAgent }: Props) {
+export function WorkspaceView({ workspace, state, onSelect, onNewAgent, toolbar }: Props) {
   const agents = sortAgents(state.agents.filter((a) => inFolder(a.cwd, workspace.folder)))
   const shells = state.shells.filter((s) => inFolder(s.cwd, workspace.folder))
   const cpu = shells.reduce((n, s) => n + (s.cpu ?? 0), 0)
@@ -34,6 +36,7 @@ export function WorkspaceView({ workspace, state, onSelect, onNewAgent }: Props)
           <button className="btn primary" onClick={onNewAgent}>
             New agent
           </button>
+          {toolbar}
         </div>
       </header>
 

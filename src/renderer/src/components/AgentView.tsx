@@ -1,11 +1,21 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { Agent, CorralState } from '../../../shared/types'
 import { STATUS_LABEL, since } from '../useCorral'
 import { EditableTitle } from './EditableTitle'
 import type { Selection } from './Sidebar'
 import { Terminal } from './Terminal'
 
-export function AgentView({ agent, state, onSelect }: { agent: Agent; state: CorralState; onSelect: (s: Selection) => void }) {
+interface Props {
+  agent: Agent
+  state: CorralState
+  onSelect: (s: Selection) => void
+  /** pane controls, rendered at the end of the header */
+  toolbar?: ReactNode
+  /** this pane has focus: the terminal takes keyboard input */
+  focused?: boolean
+}
+
+export function AgentView({ agent, onSelect, toolbar, focused = true }: Props) {
   const [mode, setMode] = useState<'terminal' | 'chat'>('terminal')
   const ports = agent.ports ?? []
   const st = agent.stats
@@ -45,6 +55,10 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
           <p className="muted mono small">
             {agent.accountId ?? 'unknown account'} · {agent.cwd} · {STATUS_LABEL[agent.status]} {since(agent.statusSince)}
             {agent.statusSource === 'estimated' && ' (estimated)'}
+            {/* With several panes the stat cards are hidden; show the key numbers inline. */}
+            {ctxPct !== undefined && <span className="compact-only"> · ctx {Math.round(ctxPct)}%</span>}
+            {st && <span className="compact-only"> · ${st.costUSD < 10 ? st.costUSD.toFixed(2) : Math.round(st.costUSD)}</span>}
+            {ports.length > 0 && <span className="compact-only"> · {ports.map((p) => `:${p}`).join(' ')}</span>}
           </p>
         </div>
         <div className="header-actions">
@@ -58,7 +72,7 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
               </button>
             </div>
           )}
-          <button className="btn" onClick={() => window.corral.openIn('editor', agent.cwd)}>
+          <button className="btn hide-compact" onClick={() => window.corral.openIn('editor', agent.cwd)}>
             Open in editor
           </button>
           {agent.owned ? (
@@ -80,6 +94,7 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
               {takingOver ? 'Taking over…' : 'Take over'}
             </button>
           )}
+          {toolbar}
         </div>
       </header>
 
@@ -133,7 +148,7 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
             {takeOverError && <p className="error small">{takeOverError}</p>}
           </div>
         )}
-        {agent.owned && agent.ptyId && mode === 'terminal' && <Terminal ptyId={agent.ptyId} />}
+        {agent.owned && agent.ptyId && mode === 'terminal' && <Terminal ptyId={agent.ptyId} focused={focused} />}
         {agent.owned && mode === 'chat' && (
           <div className="empty small">
             <p>Native chat view — not built yet.</p>
