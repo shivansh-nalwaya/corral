@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
 import { basename } from 'node:path'
 import type { Shell, ShellDefinition } from '../shared/types'
 import { resolveTools, sh } from './env'
@@ -24,6 +25,8 @@ export class ShellManager {
   private running = new Map<string, Running>()
   private detected: Shell[] = []
   private compose: Shell[] = []
+  /** pid -> ppid for every process, refreshed with each port scan */
+  private parents = new Map<number, number>()
 
   constructor(
     private store: Store,
@@ -174,7 +177,9 @@ export class ShellManager {
         if (port) byPid.get(pid)?.ports.add(port)
       }
     }
-    const stats = await processStats([...byPid.keys()])
+    const pids = [...byPid.keys()]
+    const [stats, cwds, parents] = await Promise.all([processStats(pids), processCwds(pids), processParents()])
+    this.parents = parents
     this.detected = [...byPid].map(([pid, { cmd, ports }]) => {
       const st = stats.get(pid)
       const portList = [...ports].sort((a, b) => a - b)
@@ -185,6 +190,7 @@ export class ShellManager {
         running: true,
         pid,
         ports: portList,
+        cwd: cwds.get(pid),
         command: st?.args,
         startedAt: st?.startedAt,
         cpu: st?.cpu,
@@ -192,6 +198,22 @@ export class ShellManager {
       }
     })
     this.changed()
+  }
+
+  /** Ports listened on by `rootPid`'s descendants, or by any listener whose cwd is inside `folder`. */
+  portsFor(rootPid: number | undefined, folder: string): number[] {
+    // A session started in ~ or / would claim every server on the machine; use the process tree only.
+    const broad = !folder || folder === '/' || folder.replace(/\/$/, '') === homedir()
+    const inFolder = (p?: string) => !broad && !!p && (p === folder || p.startsWith(folder.replace(/\/$/, '') + '/'))
+    const descends = (pid?: number) => {
+      for (let p = pid, hops = 0; p && p > 1 && hops < 64; p = this.parents.get(p), hops++) if (p === rootPid) return true
+      return false
+    }
+    const ports = new Set<number>()
+    for (const s of this.detected) {
+      if ((rootPid && descends(s.pid)) || inFolder(s.cwd)) for (const port of s.ports) ports.add(port)
+    }
+    return [...ports].sort((a, b) => a - b)
   }
 
   async scanCompose(): Promise<void> {
@@ -224,6 +246,37 @@ export class ShellManager {
     await sh(docker, args, 120_000)
     await this.scanCompose()
   }
+}
+
+async function processParents(): Promise<Map<number, number>> {
+  const map = new Map<number, number>()
+  try {
+    const out = await sh('/bin/ps', ['-Ao', 'pid=,ppid='])
+    for (const line of out.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(\d+)$/)
+      if (m) map.set(Number(m[1]), Number(m[2]))
+    }
+  } catch {
+    /* keep empty */
+  }
+  return map
+}
+
+async function processCwds(pids: number[]): Promise<Map<number, string>> {
+  const map = new Map<number, string>()
+  if (!pids.length) return map
+  let out = ''
+  try {
+    out = await sh('/usr/sbin/lsof', ['-a', '-p', pids.join(','), '-d', 'cwd', '-Fpn'])
+  } catch (e) {
+    out = (e as { stdout?: string }).stdout ?? '' // exits 1 if any pid vanished
+  }
+  let pid = 0
+  for (const line of out.split('\n')) {
+    if (line[0] === 'p') pid = Number(line.slice(1))
+    else if (line[0] === 'n' && pid) map.set(pid, line.slice(1))
+  }
+  return map
 }
 
 async function processStats(

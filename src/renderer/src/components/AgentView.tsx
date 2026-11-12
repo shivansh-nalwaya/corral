@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import type { Agent, CorralState } from '../../../shared/types'
-import { STATUS_LABEL, inFolder, since } from '../useCorral'
+import { STATUS_LABEL, since } from '../useCorral'
 import { EditableTitle } from './EditableTitle'
 import type { Selection } from './Sidebar'
 import { Terminal } from './Terminal'
 
 export function AgentView({ agent, state, onSelect }: { agent: Agent; state: CorralState; onSelect: (s: Selection) => void }) {
   const [mode, setMode] = useState<'terminal' | 'chat'>('terminal')
-  const ports = state.shells.filter((s) => inFolder(s.cwd, agent.cwd) && s.source === 'detected')
+  const ports = agent.ports ?? []
+  const st = agent.stats
+  const ctxPct = st?.contextTokens && st.contextWindow ? (st.contextTokens / st.contextWindow) * 100 : undefined
 
   const rename = (name: string) => void window.corral.request('agent.rename', { key: agent.sessionId ?? agent.id, name })
   const interrupt = () => agent.ptyId && window.corral.request('pty.write', { ptyId: agent.ptyId, data: '\x1b' })
@@ -84,17 +86,43 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
       <div className="cards">
         <div className="card">
           <span className="card-label">Context</span>
-          <span className="card-value muted">—</span>
-          {/* TODO: context % from transcript token counts (open decision 4) */}
+          {ctxPct !== undefined ? (
+            <>
+              <span className={`card-value${ctxPct >= 80 ? ' warn' : ''}`}>{ctxPct < 10 ? ctxPct.toFixed(1) : Math.round(ctxPct)}%</span>
+              <span className="card-sub muted mono">
+                {fmtTokens(st!.contextTokens!)} / {fmtTokens(st!.contextWindow!)}
+                {st!.model && ` · ${st!.model.replace(/^claude-/, '')}`}
+              </span>
+            </>
+          ) : (
+            <span className="card-value muted">—</span>
+          )}
         </div>
         <div className="card">
           <span className="card-label">Tokens / cost</span>
-          <span className="card-value muted">—</span>
-          {/* TODO: sum usage from the session .jsonl transcript */}
+          {st ? (
+            <>
+              <span className="card-value" title="Estimate at API list prices">
+                ${st.costUSD < 10 ? st.costUSD.toFixed(2) : Math.round(st.costUSD)}
+              </span>
+              <span
+                className="card-sub muted mono"
+                title={`input ${st.input.toLocaleString()} · cache write ${st.cacheWrite.toLocaleString()} · cache read ${st.cacheRead.toLocaleString()} · output ${st.output.toLocaleString()}`}
+              >
+                {fmtTokens(st.input + st.cacheWrite + st.cacheRead)} in · {fmtTokens(st.output)} out
+              </span>
+            </>
+          ) : (
+            <span className="card-value muted">—</span>
+          )}
         </div>
         <div className="card">
           <span className="card-label">Ports</span>
-          <span className="card-value mono">{ports.flatMap((p) => p.ports).map((p) => `:${p}`).join(' ') || '—'}</span>
+          {ports.length ? (
+            <span className="card-value mono">{ports.map((p) => `:${p}`).join(' ')}</span>
+          ) : (
+            <span className="card-value muted">—</span>
+          )}
         </div>
       </div>
 
@@ -115,4 +143,10 @@ export function AgentView({ agent, state, onSelect }: { agent: Agent; state: Cor
       </div>
     </div>
   )
+}
+
+function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1)}k`
+  return String(n)
 }

@@ -27,6 +27,23 @@ export interface Agent {
   /** true when Corral owns the PTY and the agent is chattable */
   owned: boolean
   ptyId?: string
+  /** from the session transcript (Claude only) */
+  stats?: SessionStats
+  /** TCP ports listened on by this agent's process tree or by processes in its folder */
+  ports?: number[]
+}
+
+export interface SessionStats {
+  input: number
+  output: number
+  cacheWrite: number
+  cacheRead: number
+  /** estimate at list prices; subscription users are not billed this */
+  costUSD: number
+  model?: string
+  /** tokens in the last main-chain request (input + cache + output) */
+  contextTokens?: number
+  contextWindow?: number
 }
 
 export type PermissionMode = 'default' | 'skip'

@@ -5,6 +5,7 @@ import type { Agent, AgentStatus, SpawnAgentParams } from '../shared/types'
 import { resolveTools, sh } from './env'
 import type { PtyManager } from './pty'
 import type { Store } from './store'
+import { findTranscript, sessionStats } from './transcript'
 
 interface HookParams {
   account?: string
@@ -25,6 +26,8 @@ const HOOK_STATUS: Record<string, AgentStatus> = {
 
 export class AgentRegistry {
   private agents = new Map<string, Agent>()
+  /** agent id -> transcript path reported by hooks (payload.transcript_path) */
+  private transcripts = new Map<string, string>()
 
   constructor(
     private store: Store,
@@ -130,6 +133,7 @@ export class AgentRegistry {
       this.agents.set(agent.id, agent)
     }
     if (sessionId) agent.sessionId = sessionId
+    if (typeof h.payload?.transcript_path === 'string') this.transcripts.set(agent.id, h.payload.transcript_path)
     agent.statusSource = 'hook'
     const next = HOOK_STATUS[event]
     if (next && next !== agent.status) {
@@ -180,8 +184,35 @@ export class AgentRegistry {
     for (const [id, a] of this.agents) {
       if (!a.owned && a.pid && !seen.has(a.pid)) this.agents.delete(id)
     }
-    for (const a of this.agents.values()) this.applySessionFile(a)
+    for (const a of this.agents.values()) {
+      this.applySessionFile(a)
+      this.applyStats(a)
+    }
+    for (const id of this.transcripts.keys()) if (!this.agents.has(id)) this.transcripts.delete(id)
     this.changed()
+  }
+
+  /** Tokens, cost and context % from the session transcript (incremental read). */
+  private applyStats(a: Agent): void {
+    const account = a.accountId ? this.store.account(a.accountId) : undefined
+    if (account && account.kind !== 'claude') return
+    let path = this.transcripts.get(a.id)
+    if (!path && a.sessionId) {
+      const dirs = account ? [account.configDir] : this.store.data.accounts.filter((x) => x.kind === 'claude').map((x) => x.configDir)
+      for (const dir of dirs) {
+        const found = findTranscript(dir, a.sessionId)
+        if (found) {
+          path = found
+          break
+        }
+      }
+    }
+    if (!path) return
+    try {
+      a.stats = sessionStats(path) ?? a.stats
+    } catch {
+      /* keep last good value */
+    }
   }
 
   /** Claude Code writes <configDir>/sessions/<pid>.json for every live session. */

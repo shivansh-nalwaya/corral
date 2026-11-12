@@ -66,7 +66,7 @@ const shells = new ShellManager(store, broadcast, changed)
 function state(): CorralState {
   return {
     accounts: store.data.accounts,
-    agents: agents.list(),
+    agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd) })),
     shells: shells.list(),
     workspaces: store.data.workspaces,
     usage: usage.list()
