@@ -124,7 +124,8 @@ export class AgentRegistry {
       [...this.agents.values()].find((a) => (sessionId && a.sessionId === sessionId) || (h.ppid && a.pid === h.ppid))
 
     if (event === 'SessionEnd') {
-      if (agent && !agent.owned) this.agents.delete(agent.id)
+      // /clear ends the session but the process lives on; its next SessionStart finds it by pid.
+      if (agent && !agent.owned && h.payload?.reason !== 'clear') this.agents.delete(agent.id)
       this.changed()
       return
     }
@@ -144,7 +145,7 @@ export class AgentRegistry {
       }
       this.agents.set(agent.id, agent)
     }
-    if (sessionId) agent.sessionId = sessionId
+    if (sessionId) this.setSessionId(agent, sessionId)
     if (typeof h.payload?.transcript_path === 'string') this.transcripts.set(agent.id, h.payload.transcript_path)
     agent.statusSource = 'hook'
     const next = event === 'Notification' ? notificationStatus(h.payload) : HOOK_STATUS[event]
@@ -253,13 +254,34 @@ export class AgentRegistry {
     return null
   }
 
+  /**
+   * Renames and appearances are keyed by session id, and /clear (or /resume) moves the same
+   * process to a new one. Carry the user's choices over so the agent keeps its name and look.
+   */
+  private setSessionId(a: Agent, next: string): void {
+    const prev = a.sessionId
+    a.sessionId = next
+    if (!prev || prev === next) return
+    const { renames, appearances } = this.store.data
+    let dirty = false
+    if (renames[prev] !== undefined && renames[next] === undefined) {
+      renames[next] = renames[prev]
+      dirty = true
+    }
+    if (appearances[prev] && !appearances[next]) {
+      appearances[next] = appearances[prev]
+      dirty = true
+    }
+    if (dirty) this.store.save()
+  }
+
   private applySessionFile(a: Agent): void {
     if (!a.pid) return
     const found = this.readSessionFile(a.pid)
     if (!found) return
     const { file } = found
     a.accountId ??= found.accountId
-    if (file.sessionId) a.sessionId = file.sessionId
+    if (file.sessionId) this.setSessionId(a, file.sessionId)
     if (file.name) a.name = file.name
     if (file.cwd) a.cwd = file.cwd
     // Hooks are more precise ('waiting'); only use the file's coarse status without them.
