@@ -362,9 +362,32 @@ function isAlive(pid: number): boolean {
 
 type AgentKind = 'claude' | 'codex' | 'helper'
 
+const CODEX_NON_SESSION = new Set([
+  'app-server',
+  'exec',
+  'e',
+  'mcp',
+  'mcp-server',
+  'login',
+  'logout',
+  'apply',
+  'a',
+  'completion',
+  'debug',
+  'sandbox',
+  'proto',
+  'cloud',
+  'help'
+])
+
 function agentKind(comm: string, args: string): AgentKind | null {
   const base = basename(comm.split(' ')[0])
-  if (base === 'codex') return 'codex'
+  if (base === 'codex') {
+    // Only the TUI (`codex`, `codex resume`, `codex "prompt"`) is a session. Subcommands like the
+    // managed `app-server` daemon (which Codex relaunches itself), `exec` or `mcp-server` are not.
+    const sub = args.split(/\s+/)[1] ?? ''
+    return CODEX_NON_SESSION.has(sub) ? 'helper' : 'codex'
+  }
   if (base !== 'claude' && !/\/claude\/versions\/[^/]+$/.test(comm)) return null
   // Background-session infrastructure (`claude daemon run`, --bg-pty-host, bg-spare, ...): not a
   // session itself, but it parents real `claude --bg` sessions.
