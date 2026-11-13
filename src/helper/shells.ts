@@ -27,6 +27,8 @@ export class ShellManager {
   private compose: Shell[] = []
   /** pid -> ppid for every process, refreshed with each port scan */
   private parents = new Map<number, number>()
+  /** every process (ppid, start, args), refreshed with each port scan; feeds agents' task lists */
+  private procs = new Map<number, ProcEntry>()
   /** detected pids that are OS/app daemons (rapportd, Figma, Docker Desktop), hidden from Shells */
   private system = new Set<number>()
 
@@ -198,7 +200,10 @@ export class ShellManager {
       }
     }
     const pids = [...byPid.keys()]
-    const [stats, cwds, parents] = await Promise.all([processStats(pids), processCwds(pids), processParents()])
+    const [stats, cwds, procs] = await Promise.all([processStats(pids), processCwds(pids), processTable()])
+    this.procs = procs
+    const parents = new Map<number, number>()
+    for (const [pid, e] of procs) parents.set(pid, e.ppid)
     this.parents = parents
     this.system = new Set(pids.filter((p) => isSystemProcess(stats.get(p)?.exe, cwds.get(p), parents.get(p))))
     this.detected = [...byPid].map(([pid, { cmd, ports }]) => {
@@ -237,16 +242,59 @@ export class ShellManager {
     return [...ports].sort((a, b) => a - b)
   }
 
-  /** Listening processes descended from `rootPid` (servers an agent started). */
+  /**
+   * What an agent left running: one task per long-lived child of `rootPid`, covering its whole
+   * subtree (a backgrounded `zsh -c …` wrapper plus whatever it started). Ports come from any
+   * listener inside the subtree, so servers still link to their Shell.
+   */
   tasksFor(rootPid: number | undefined): AgentTask[] {
-    if (!rootPid) return []
-    const descends = (pid?: number) => {
-      for (let p = this.parents.get(pid ?? 0), hops = 0; p && p > 1 && hops < 64; p = this.parents.get(p), hops++) if (p === rootPid) return true
-      return false
+    const root = rootPid ? this.procs.get(rootPid) : undefined
+    if (!rootPid || !root) return []
+    const children = new Map<number, number[]>()
+    for (const [pid, e] of this.procs) {
+      const list = children.get(e.ppid)
+      if (list) list.push(pid)
+      else children.set(e.ppid, [pid])
     }
-    return this.detected
-      .filter((s) => s.pid !== rootPid && descends(s.pid))
-      .map((s) => ({ pid: s.pid!, command: s.command ?? s.name, ports: s.ports, startedAt: s.startedAt, shellId: s.id }))
+    const subtree = (pid: number): number[] => {
+      const out: number[] = []
+      const stack = [pid]
+      while (stack.length && out.length < 512) {
+        const p = stack.pop()!
+        out.push(p)
+        stack.push(...(children.get(p) ?? []))
+      }
+      return out
+    }
+    const now = Date.now()
+    const tasks: AgentTask[] = []
+    for (const pid of children.get(rootPid) ?? []) {
+      const e = this.procs.get(pid)!
+      // Tool calls that finish in seconds aren't background work.
+      if (now - e.startedAt < TASK_MIN_AGE_MS) continue
+      // Started alongside the agent: MCP servers and other session plumbing.
+      if (e.startedAt - root.startedAt < AGENT_STARTUP_MS) continue
+      // Claude Code holds its own `caffeinate -i` while it works.
+      if (/^(\S*\/)?caffeinate\b/.test(e.args)) continue
+      const pids = new Set(subtree(pid))
+      const listeners = this.detected.filter((d) => d.pid && pids.has(d.pid))
+      tasks.push({
+        pid,
+        command: taskCommand(e.args),
+        ports: [...new Set(listeners.flatMap((d) => d.ports))].sort((a, b) => a - b),
+        startedAt: e.startedAt,
+        shellId: listeners[0]?.id
+      })
+    }
+    return tasks.sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+  }
+
+  /** Stops a task and everything it started (children first would race re-spawns; TERM all at once). */
+  killTree(pid: number): void {
+    const doomed = [pid]
+    for (let i = 0; i < doomed.length && doomed.length < 512; i++)
+      for (const [p, e] of this.procs) if (e.ppid === doomed[i]) doomed.push(p)
+    for (const p of doomed) this.killPid(p)
   }
 
   async scanCompose(): Promise<void> {
@@ -324,18 +372,56 @@ async function composeContainers(docker: string, project: string): Promise<NonNu
   }
 }
 
-async function processParents(): Promise<Map<number, number>> {
-  const map = new Map<number, number>()
+interface ProcEntry {
+  ppid: number
+  startedAt: number
+  args: string
+}
+
+const TASK_MIN_AGE_MS = 10_000
+const AGENT_STARTUP_MS = 15_000
+
+/** Every process with parent, start time and full command line, from one `ps` call. */
+async function processTable(): Promise<Map<number, ProcEntry>> {
+  const map = new Map<number, ProcEntry>()
   try {
-    const out = await sh('/bin/ps', ['-Ao', 'pid=,ppid='])
+    const out = await sh('/bin/ps', ['-Aww', '-o', 'pid=,ppid=,etime=,args='])
+    const now = Date.now()
     for (const line of out.split('\n')) {
-      const m = line.trim().match(/^(\d+)\s+(\d+)$/)
-      if (m) map.set(Number(m[1]), Number(m[2]))
+      const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/)
+      if (m) map.set(Number(m[1]), { ppid: Number(m[2]), startedAt: now - elapsedMs(m[3]), args: m[4] })
     }
   } catch {
     /* keep empty */
   }
   return map
+}
+
+/** ps etime: [[dd-]hh:]mm:ss, rounded to whole seconds so startedAt stays stable between scans. */
+function elapsedMs(etime: string): number {
+  const [days, clock] = etime.includes('-') ? etime.split('-') : ['0', etime]
+  const parts = clock.split(':').map(Number)
+  while (parts.length < 3) parts.unshift(0)
+  const [h, m, sec] = parts
+  return (((Number(days) * 24 + h) * 60 + m) * 60 + sec) * 1000
+}
+
+/**
+ * Claude Code runs each Bash call as `zsh -c "source <snapshot> && … && eval <command> < /dev/null
+ * && pwd -P >| <tmp>"`. Show the user's command, not the wrapper.
+ */
+export function taskCommand(args: string): string {
+  // `< /dev/null` is left out for some commands (heredocs)
+  const m = args.match(/&& eval (.+?)(?: < \/dev\/null)? && pwd -P >\| \S+$/s)
+  if (!m) return args
+  let cmd = m[1].trim()
+  // eval's argument is single-quoted when it has spaces or quotes: 'npm run dev'. Inner quotes
+  // are spliced as '"'"' or '\''.
+  if (cmd.startsWith("'") && cmd.endsWith("'") && cmd.length > 1) {
+    cmd = cmd.slice(1, -1).replaceAll(`'"'"'`, "'").replaceAll(`'\\''`, "'")
+  }
+  // ps prints newlines in argv as \012
+  return cmd.replaceAll('\\012', '\n').trim()
 }
 
 async function processCwds(pids: number[]): Promise<Map<number, string>> {

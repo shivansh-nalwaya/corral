@@ -131,6 +131,7 @@ const handlers: Record<string, Handler> = {
   'shell.restart': (p: { id: string }) => shells.restart(p.id),
   'shell.logs': (p: { id: string }) => shells.logs(p.id),
   'shell.killPid': (p: { pid: number }) => shells.killPid(p.pid),
+  'shell.killTree': (p: { pid: number }) => shells.killTree(p.pid),
   'shell.hide': (p: { id: string; hidden: boolean }) => shells.setHidden(p.id, p.hidden),
   'shell.rename': (p: { id: string; name: string }) => {
     const def = store.data.shellDefs.find((d) => d.id === p.id)

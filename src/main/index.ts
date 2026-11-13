@@ -134,6 +134,7 @@ const ALLOWED_METHODS = new Set([
   'shell.restart',
   'shell.logs',
   'shell.killPid',
+  'shell.killTree',
   'shell.rename',
   'shell.hide',
   'compose.action',

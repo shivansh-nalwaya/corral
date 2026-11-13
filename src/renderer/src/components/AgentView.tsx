@@ -196,13 +196,14 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
                       {shortCommand(t.command)}
                     </code>
                     <span className="meta">
-                      {t.startedAt ? `${since(t.startedAt)} · ` : ''}
+                      {t.startedAt ? since(t.startedAt) : ''}
+                      {t.startedAt && t.ports.length ? ' · ' : ''}
                       {t.ports.length
                         ? t.ports.map((p, i) => (
                             <span key={p}>
                               {i > 0 && ' · '}
-                              {i === 0 ? (
-                                <button className="link-btn" onClick={() => onSelect({ kind: 'shell', id: t.shellId })}>
+                              {i === 0 && t.shellId ? (
+                                <button className="link-btn" onClick={() => onSelect({ kind: 'shell', id: t.shellId! })}>
                                   :{p}
                                 </button>
                               ) : (
@@ -210,14 +211,14 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
                               )}
                             </span>
                           ))
-                        : 'no ports'}
+                        : null}
                     </span>
                   </div>
                   <button
                     className="icon-btn sm"
                     aria-label={`Stop ${shortCommand(t.command)}`}
                     title="Stop"
-                    onClick={() => confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('shell.killPid', { pid: t.pid })}
+                    onClick={() => confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('shell.killTree', { pid: t.pid })}
                   >
                     {Icon.stop({ size: 11 })}
                   </button>
@@ -225,7 +226,7 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
               ))}
             </div>
           ) : (
-            <span className="card-sub muted">No servers started by this agent</span>
+            <span className="card-sub muted">Nothing running in the background</span>
           )}
         </div>
 

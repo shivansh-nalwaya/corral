@@ -49,8 +49,8 @@ export interface AgentTask {
   command: string
   ports: number[]
   startedAt?: number
-  /** the detected shell for this process, for linking */
-  shellId: string
+  /** the detected shell for a listener in this task, for linking; absent without ports */
+  shellId?: string
 }
 
 export interface SubagentInfo {
