@@ -4,7 +4,7 @@ import type { Selection } from './Sidebar'
 import { Icon, tildify } from './ui'
 
 interface Item {
-  group: 'Agents' | 'Shells' | 'Workspaces'
+  group: 'Agents' | 'Workspaces'
   label: string
   meta: string
   glyph: string
@@ -38,17 +38,6 @@ export function Palette({
         color: STATUS_COLOR[a.status],
         select: { kind: 'agent', id: a.id, sessionId: a.sessionId }
       })),
-      ...state.shells.map<Item>((s) => {
-        const up = s.containers?.filter((c) => c.state === 'running').length ?? 0
-        return {
-          group: 'Shells',
-          label: s.name,
-          meta: s.source === 'compose' ? `compose · ${up}/${s.containers?.length ?? 0}` : [s.source, ...s.ports.map((p) => `:${p}`)].join(' · '),
-          glyph: s.source === 'compose' ? '▣' : '$',
-          color: s.source === 'compose' ? '#5CC8E8' : s.running ? '#46D18A' : '#868C97',
-          select: { kind: 'shell', id: s.id }
-        }
-      }),
       ...state.workspaces.map<Item>((w) => ({
         group: 'Workspaces',
         label: w.name,
@@ -73,7 +62,7 @@ export function Palette({
   }
 
   let n = -1
-  const groups = (['Agents', 'Shells', 'Workspaces'] as const).map((g) => ({ g, items: items.filter((i) => i.group === g) })).filter((x) => x.items.length)
+  const groups = (['Agents', 'Workspaces'] as const).map((g) => ({ g, items: items.filter((i) => i.group === g) })).filter((x) => x.items.length)
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>

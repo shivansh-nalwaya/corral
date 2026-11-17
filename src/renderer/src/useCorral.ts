@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { Agent, AgentStatus, CorralState, Shell } from '../../shared/types'
+import type { Agent, AgentStatus, CorralState } from '../../shared/types'
 
-const EMPTY: CorralState = { accounts: [], agents: [], shells: [], hiddenShells: [], workspaces: [], usage: [] }
+const EMPTY: CorralState = { accounts: [], agents: [], workspaces: [], usage: [] }
 
 /** Live state pushed by corrald. */
 export function useCorralState(): CorralState {
@@ -37,10 +37,6 @@ export function since(ts?: number): string {
 
 export function inFolder(path: string | undefined, folder: string): boolean {
   return !!path && (path === folder || path.startsWith(folder.endsWith('/') ? folder : folder + '/'))
-}
-
-export function primaryPort(s: Shell): string {
-  return s.ports.length ? `:${s.ports[0]}` : ''
 }
 
 /** Re-render every `ms` (null = never), for durations that must keep counting between state pushes. */

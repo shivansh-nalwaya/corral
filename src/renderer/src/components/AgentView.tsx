@@ -202,13 +202,9 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
                         ? t.ports.map((p, i) => (
                             <span key={p}>
                               {i > 0 && ' · '}
-                              {i === 0 && t.shellId ? (
-                                <button className="link-btn" onClick={() => onSelect({ kind: 'shell', id: t.shellId! })}>
-                                  :{p}
-                                </button>
-                              ) : (
-                                `:${p}`
-                              )}
+                              <button className="link-btn" onClick={() => window.corral.openExternal(`http://localhost:${p}`)}>
+                                :{p}
+                              </button>
                             </span>
                           ))
                         : null}
@@ -218,7 +214,7 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
                     className="icon-btn sm"
                     aria-label={`Stop ${shortCommand(t.command)}`}
                     title="Stop"
-                    onClick={() => confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('shell.killTree', { pid: t.pid })}
+                    onClick={() => confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('process.killTree', { pid: t.pid })}
                   >
                     {Icon.stop({ size: 11 })}
                   </button>

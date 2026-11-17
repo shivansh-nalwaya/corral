@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { Agent, CorralState, Shell } from '../../../shared/types'
-import { inFolder, primaryPort, sortAgents } from '../useCorral'
+import type { Agent, CorralState } from '../../../shared/types'
+import { inFolder, sortAgents } from '../useCorral'
 import { DRAG_MIME } from './Panes'
-import { Acct, Icon, composeIssues } from './ui'
+import { Acct, Icon } from './ui'
 
 export type Selection =
   | { kind: 'agent'; id: string; sessionId?: string }
-  | { kind: 'shell'; id: string }
   | { kind: 'workspace'; id: string }
   | { kind: 'settings' }
   | null
@@ -45,11 +44,10 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
 
   const isSel = (kind: string, id: string) => selection?.kind === kind && 'id' in selection && selection.id === id
 
-  /** `agent:<id>` or `shell:<id>` of the row being renamed inline */
+  /** `agent:<id>` of the row being renamed inline */
   const [renaming, setRenaming] = useState<string | null>(null)
   const renameAgent = (a: Agent, name: string) =>
     void window.corral.request('agent.rename', { key: a.sessionId ?? a.id, name })
-  const renameShell = (s: Shell, name: string) => void window.corral.request('shell.rename', { id: s.id, name })
 
   // Click opens in the focused pane, ⌘-click in a new split; drag onto a pane to place it.
   // Double-click a row, or press Enter / F2 on a selected row (Finder-style), to rename it.
@@ -104,36 +102,6 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
     )
   }
 
-  const shellRow = (s: Shell) => {
-    const key = `shell:${s.id}`
-    const cls = `row ${isSel('shell', s.id) ? 'selected' : ''}`
-    const issues = s.source === 'compose' && s.running ? composeIssues(s).length : 0
-    const inner = (name: React.ReactNode) => (
-      <>
-        <span className={`dot ${s.running ? 'idle' : 'off'}`} />
-        {name}
-        {issues > 0 && <span className="count">{issues}</span>}
-        <span className="row-meta">{s.source === 'compose' ? 'compose' : primaryPort(s)}</span>
-      </>
-    )
-    if (renaming === key)
-      return (
-        <div key={s.id} className={cls}>
-          {inner(<RenameInput value={s.name} onDone={(v) => (setRenaming(null), v && renameShell(s, v))} />)}
-        </div>
-      )
-    return (
-      <button key={s.id} className={cls} {...rowProps(key, { kind: 'shell', id: s.id })}>
-        {inner(
-          <>
-            <span className="row-name">{s.name}</span>
-            {screenMark({ kind: 'shell', id: s.id })}
-          </>
-        )}
-      </button>
-    )
-  }
-
   const addWorkspace = async () => {
     const folder = await window.corral.pickFolder()
     if (!folder) return
@@ -143,7 +111,6 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
   const agents = sortAgents(state.agents)
   const live = agents.filter((a) => a.status !== 'idle').length
   const otherAgents = agents.filter((a) => !state.workspaces.some((w) => inFolder(a.cwd, w.folder)))
-  const otherShells = state.shells.filter((s) => !state.workspaces.some((w) => inFolder(s.cwd, w.folder)))
 
   return (
     <aside className="sidebar">
@@ -169,37 +136,30 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
               {agents.map(agentRow)}
               {!agents.length && <p className="empty-note">No agents running</p>}
             </Section>
-            <Section title="Shells">
-              {state.shells.map(shellRow)}
-              {!state.shells.length && <p className="empty-note">Nothing listening</p>}
-            </Section>
           </>
         ) : (
           <>
             <Section title="Workspaces" onAdd={addWorkspace}>
               {state.workspaces.map((w) => {
                 const wsAgents = agents.filter((a) => inFolder(a.cwd, w.folder))
-                const wsShells = state.shells.filter((s) => inFolder(s.cwd, w.folder))
                 return (
                   <div key={w.id} className="ws-group">
                     <button className={`row ${isSel('workspace', w.id) ? 'selected' : ''}`} onClick={(e) => onSelect({ kind: 'workspace', id: w.id }, { split: e.metaKey })}>
                       <span className="glyph sm">{w.name.slice(0, 1).toUpperCase()}</span>
                       <span className="row-name">{w.name}</span>
-                      {(wsAgents.length > 0 || wsShells.some((s) => s.running)) && <span className="dot idle sm" />}
+                      {wsAgents.length > 0 && <span className="dot idle sm" />}
                     </button>
                     <div className="ws-children">
                       {wsAgents.map(agentRow)}
-                      {wsShells.map(shellRow)}
                     </div>
                   </div>
                 )
               })}
               {!state.workspaces.length && <p className="empty-note">Add a project folder with +</p>}
             </Section>
-            {(otherAgents.length > 0 || otherShells.length > 0) && (
+            {otherAgents.length > 0 && (
               <Section title="Other">
                 {otherAgents.map(agentRow)}
-                {otherShells.map(shellRow)}
               </Section>
             )}
           </>

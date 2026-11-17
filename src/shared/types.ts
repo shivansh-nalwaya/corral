@@ -49,8 +49,6 @@ export interface AgentTask {
   command: string
   ports: number[]
   startedAt?: number
-  /** the detected shell for a listener in this task, for linking; absent without ports */
-  shellId?: string
 }
 
 export interface SubagentInfo {
@@ -88,35 +86,6 @@ export interface SpawnAgentParams {
   resumeSessionId?: string
 }
 
-export type ShellSource = 'defined' | 'detected' | 'compose'
-
-export interface Shell {
-  id: string
-  name: string
-  source: ShellSource
-  running: boolean
-  pid?: number
-  ports: number[]
-  cwd?: string
-  command?: string
-  startedAt?: number
-  cpu?: number // percent
-  memMB?: number
-  autoStart?: boolean
-  /** compose only */
-  containers?: { name: string; state: string; status: string; health?: string }[]
-}
-
-export interface ShellDefinition {
-  id: string
-  name: string
-  command: string
-  cwd: string
-  env?: Record<string, string>
-  autoStart?: boolean
-  restartOnCrash?: boolean
-}
-
 export interface Workspace {
   id: string
   name: string
@@ -139,9 +108,6 @@ export interface AccountUsage {
 export interface CorralState {
   accounts: Account[]
   agents: Agent[]
-  shells: Shell[]
-  /** shells the user hid, for unhiding in Settings */
-  hiddenShells: { id: string; name: string }[]
   workspaces: Workspace[]
   usage: AccountUsage[]
 }

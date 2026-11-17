@@ -1,5 +1,5 @@
 // corrald — Corral's background helper.
-// Owns agent PTYs and server processes so they outlive the UI. Clients talk to it over
+// Owns agent PTYs so they outlive the UI. Clients talk to it over
 // a Unix socket (see shared/protocol.ts). Started by the Electron main process with
 // ELECTRON_RUN_AS_NODE=1. TODO: register as a launchd user agent (requirements §3.2).
 
@@ -7,11 +7,11 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, statSync, unlinkSync 
 import net from 'node:net'
 import { join } from 'node:path'
 import { HELPER_LOG, type RequestMsg, SOCKET_PATH, SUPPORT_DIR, lineParser } from '../shared/protocol'
-import type { CorralState, ShellDefinition, SpawnAgentParams, Workspace } from '../shared/types'
+import type { CorralState, SpawnAgentParams, Workspace } from '../shared/types'
 import { AgentRegistry } from './agents'
 import { hooksInstalled, installHooks, uninstallHooks } from './hooks'
 import { PtyManager } from './pty'
-import { ShellManager } from './shells'
+import { ProcessScanner } from './processes'
 import { Store } from './store'
 import { UsageTracker } from './usage'
 
@@ -61,14 +61,12 @@ const ptys = new PtyManager(
   }
 )
 const agents = new AgentRegistry(store, ptys, changed)
-const shells = new ShellManager(store, broadcast, changed)
+const processes = new ProcessScanner(changed)
 
 function state(): CorralState {
   return {
     accounts: store.data.accounts,
-    agents: agents.list().map((a) => ({ ...a, ports: shells.portsFor(a.pid, a.cwd), tasks: shells.tasksFor(a.pid) })),
-    shells: shells.list(new Set(agents.list().flatMap((a) => (a.pid ? [a.pid] : [])))),
-    hiddenShells: shells.hiddenList(),
+    agents: agents.list().map((a) => ({ ...a, ports: processes.portsFor(a.pid, a.cwd), tasks: processes.tasksFor(a.pid) })),
     workspaces: store.data.workspaces,
     usage: usage.list()
   }
@@ -82,7 +80,7 @@ const handlers: Record<string, Handler> = {
   'helper.info': () => ({
     buildMtime: BUILD_MTIME,
     pid: process.pid,
-    ownsWork: agents.list().some((a) => a.owned) || shells.list().some((s) => s.source === 'defined' && s.running)
+    ownsWork: agents.list().some((a) => a.owned)
   }),
   'state.get': () => state(),
   'settings.get': () => store.data.settings,
@@ -96,6 +94,8 @@ const handlers: Record<string, Handler> = {
   // agents
   'agent.spawn': (p: SpawnAgentParams) => agents.spawn(p),
   'agent.takeOver': (p: { id: string }) => agents.takeOver(p.id),
+  // stops a background task an agent left running, with everything it started
+  'process.killTree': (p: { pid: number }) => processes.killTree(p.pid),
   // key = session id when known, else Corral's agent id
   'agent.rename': (p: { key: string; name: string }) => {
     store.data.renames[p.key] = p.name
@@ -123,25 +123,6 @@ const handlers: Record<string, Handler> = {
   'pty.write': (p: { ptyId: string; data: string }) => ptys.write(p.ptyId, p.data),
   'pty.resize': (p: { ptyId: string; cols: number; rows: number }) => ptys.resize(p.ptyId, p.cols, p.rows),
   'pty.kill': (p: { ptyId: string }) => ptys.kill(p.ptyId),
-
-  // shells
-  'shell.define': (p: Omit<ShellDefinition, 'id'>) => shells.define(p),
-  'shell.start': (p: { id: string }) => shells.start(p.id),
-  'shell.stop': (p: { id: string }) => shells.stop(p.id),
-  'shell.restart': (p: { id: string }) => shells.restart(p.id),
-  'shell.logs': (p: { id: string }) => shells.logs(p.id),
-  'shell.killPid': (p: { pid: number }) => shells.killPid(p.pid),
-  'shell.killTree': (p: { pid: number }) => shells.killTree(p.pid),
-  'shell.hide': (p: { id: string; hidden: boolean }) => shells.setHidden(p.id, p.hidden),
-  'shell.rename': (p: { id: string; name: string }) => {
-    const def = store.data.shellDefs.find((d) => d.id === p.id)
-    if (def) def.name = p.name
-    else store.data.renames[p.id] = p.name
-    store.save()
-    changed()
-  },
-  'compose.action': (p: { project: string; action: 'up' | 'stop' | 'restart' }) =>
-    shells.composeAction(p.project, p.action),
 
   // workspaces
   'workspace.add': (p: Omit<Workspace, 'id'>) => {
@@ -201,7 +182,6 @@ async function handle(sock: net.Socket, msg: RequestMsg): Promise<void> {
 function shutdown(): void {
   log('shutdown')
   ptys.killAll()
-  shells.stopAll()
   try {
     unlinkSync(SOCKET_PATH)
   } catch {
@@ -247,14 +227,11 @@ async function main(): Promise<void> {
     log('listening', SOCKET_PATH, 'pid', process.pid)
   })
 
-  await shells.autoStart()
   const tick = async (): Promise<void> => {
-    await Promise.allSettled([agents.scanExternal(), shells.scanPorts()])
+    await Promise.allSettled([agents.scanExternal(), processes.scan()])
   }
   void tick()
   setInterval(() => void tick(), 3000)
-  void shells.scanCompose()
-  setInterval(() => void shells.scanCompose(), 10_000)
 
   process.on('SIGTERM', shutdown)
   process.on('SIGINT', shutdown)

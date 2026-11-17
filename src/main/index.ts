@@ -94,7 +94,7 @@ function updateTray(state: CorralState): void {
   const waiting = state.agents.filter((a) => a.status === 'waiting').length
   // TODO: render coloured dots into the tray image; title text cannot be coloured.
   tray.setTitle(`◆ ${running}▲ ${waiting}●`, { fontType: 'monospacedDigit' })
-  tray.setToolTip(`Corral — ${state.agents.length} agents, ${state.shells.filter((s) => s.running).length} servers`)
+  tray.setToolTip(`Corral — ${state.agents.length} agents`)
 }
 
 /** Notifications for state transitions (requirements §12). */
@@ -128,16 +128,7 @@ const ALLOWED_METHODS = new Set([
   'pty.write',
   'pty.resize',
   'pty.kill',
-  'shell.define',
-  'shell.start',
-  'shell.stop',
-  'shell.restart',
-  'shell.logs',
-  'shell.killPid',
-  'shell.killTree',
-  'shell.rename',
-  'shell.hide',
-  'compose.action',
+  'process.killTree',
   'workspace.add',
   'workspace.update',
   'workspace.remove',
@@ -177,8 +168,8 @@ ipcMain.handle('app:setDockHidden', (_e, hidden: boolean) => {
 ipcMain.handle('app:quitAll', async () => {
   const { response } = await dialog.showMessageBox({
     type: 'warning',
-    message: 'Quit Corral and stop all agents and servers?',
-    detail: 'Every agent session and server started by Corral will be terminated.',
+    message: 'Quit Corral and stop all agents?',
+    detail: 'Every agent session started by Corral will be terminated.',
     buttons: ['Stop everything', 'Cancel'],
     defaultId: 1,
     cancelId: 1
@@ -200,9 +191,6 @@ app.whenReady().then(async () => {
       notifyTransitions(lastState, state)
       lastState = state
       updateTray(state)
-    } else if (event === 'shell.crashed') {
-      const d = data as { name: string; code: number | null }
-      new Notification({ title: `${d.name} crashed`, body: `exit code ${d.code ?? 'signal'}` }).show()
     }
     broadcastToWindows(`helper:${event}`, data)
   })

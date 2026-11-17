@@ -1,6 +1,6 @@
 import type React from 'react'
 import type { ReactNode, SVGProps } from 'react'
-import type { AgentStatus, Shell } from '../../../shared/types'
+import type { AgentStatus } from '../../../shared/types'
 
 // Shared atoms: stroke icons (24-unit grid), status dots, account badges and number formatting.
 
@@ -118,49 +118,7 @@ export function fmtCost(usd: number): string {
   return `$${usd < 10 ? usd.toFixed(2) : Math.round(usd)}`
 }
 
-/** "2m" → value "2", unit "m" for the big card numbers. */
-export function splitUnit(s: string): [string, string] {
-  const m = s.match(/^([\d.]+)(.*)$/)
-  return m ? [m[1], m[2]] : [s, '']
-}
-
 export function tildify(p: string | undefined): string {
   if (!p) return ''
   return p.replace(/^\/Users\/[^/]+/, '~')
-}
-
-export interface ContainerHealth {
-  name: string
-  tone: 'ok' | 'bad' | 'off' | 'dim'
-  dot: string
-  health: string
-  uptime: string
-  issue: boolean
-}
-
-/** Health and uptime of a compose container from `docker compose ps` fields. */
-export function containerHealth(c: NonNullable<Shell['containers']>[number]): ContainerHealth {
-  if (c.state !== 'running') {
-    const code = c.status.match(/\((\d+)\)/)?.[1]
-    const ago = c.status.replace(/^\w+(\s*\(\d+\))?\s*/, '')
-    return { name: c.name, tone: 'off', dot: 'off', health: code ? `Exited (${code})` : cap(c.state), uptime: ago, issue: true }
-  }
-  const uptime = c.status.replace(/^Up\s+/, '').replace(/\s*\(.*\)$/, '')
-  if (c.health === 'unhealthy') return { name: c.name, tone: 'bad', dot: 'bad', health: 'Unhealthy', uptime, issue: true }
-  if (c.health === 'healthy') return { name: c.name, tone: 'ok', dot: 'ok', health: 'Healthy', uptime, issue: false }
-  if (c.health === 'starting') return { name: c.name, tone: 'dim', dot: 'running', health: 'Starting', uptime, issue: false }
-  return { name: c.name, tone: 'dim', dot: 'ok', health: 'No check', uptime, issue: false }
-}
-
-/** Unhealthy or stopped containers of a compose project. */
-export function composeIssues(s: Shell): ContainerHealth[] {
-  return (s.containers ?? []).map(containerHealth).filter((c) => c.issue)
-}
-
-function cap(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
-export function copy(text: string): void {
-  void navigator.clipboard?.writeText(text).catch(() => undefined)
 }

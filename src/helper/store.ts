@@ -3,19 +3,16 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { STORE_PATH, SUPPORT_DIR } from '../shared/protocol'
 import { DEFAULT_TERMINAL_PROFILE } from '../shared/terminalProfiles'
-import type { Account, AgentAppearance, ShellDefinition, Workspace } from '../shared/types'
+import type { Account, AgentAppearance, Workspace } from '../shared/types'
 
 export interface StoreData {
   accounts: Account[]
   workspaces: Workspace[]
-  shellDefs: ShellDefinition[]
-  /** display-name overrides keyed by agent session id or shell key */
+  /** display-name overrides keyed by agent session id (else agent id) */
   renames: Record<string, string>
   archived: string[]
   /** icon/colour choices keyed like renames (session id, else agent id) */
   appearances: Record<string, AgentAppearance>
-  /** shell ids (compose:<project>, detected:...) hidden from the list; unhide in Settings */
-  hiddenShells: string[]
   settings: {
     hideDock: boolean
     editor: string // app name passed to `open -a`
@@ -37,11 +34,9 @@ function defaults(): StoreData {
   return {
     accounts: DEFAULT_ACCOUNTS,
     workspaces: [],
-    shellDefs: [],
     renames: {},
     archived: [],
     appearances: {},
-    hiddenShells: [],
     settings: {
       hideDock: false,
       editor: 'Visual Studio Code',
@@ -57,7 +52,11 @@ export class Store {
   constructor() {
     mkdirSync(SUPPORT_DIR, { recursive: true })
     try {
-      const saved = JSON.parse(readFileSync(STORE_PATH, 'utf8')) as Partial<StoreData>
+      // shellDefs/hiddenShells: left over from the removed Shells feature
+      const { shellDefs: _d, hiddenShells: _h, ...saved } = JSON.parse(readFileSync(STORE_PATH, 'utf8')) as Partial<StoreData> & {
+        shellDefs?: unknown
+        hiddenShells?: unknown
+      }
       const base = defaults()
       // settings merge per key so fields added later get their defaults in older stores
       this.data = { ...base, ...saved, settings: { ...base.settings, ...saved.settings } }

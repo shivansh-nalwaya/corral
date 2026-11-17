@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import type { CorralState, Workspace } from '../../../shared/types'
-import { inFolder, primaryPort, since, sortAgents } from '../useCorral'
+import { inFolder, sortAgents } from '../useCorral'
 import type { Selection } from './Sidebar'
-import { AgentRow, ShellRow } from './Overview'
-import { Icon, IconButton, copy, splitUnit, tildify } from './ui'
+import { AgentRow } from './Overview'
+import { Icon, IconButton, tildify } from './ui'
 
 interface Props {
   workspace: Workspace
@@ -15,13 +15,6 @@ interface Props {
 
 export function WorkspaceView({ workspace, state, onSelect, onNewAgent, toolbar }: Props) {
   const agents = sortAgents(state.agents.filter((a) => inFolder(a.cwd, workspace.folder)))
-  const shells = state.shells.filter((s) => inFolder(s.cwd, workspace.folder))
-  const running = shells.filter((s) => s.running)
-  const cpu = shells.reduce((n, s) => n + (s.cpu ?? 0), 0)
-  const mem = shells.reduce((n, s) => n + (s.memMB ?? 0), 0)
-  const oldest = Math.min(...shells.filter((s) => s.startedAt).map((s) => s.startedAt!))
-  const withPids = shells.filter((s) => s.pid).length
-  const link = running.find((s) => s.ports.length)
 
   const [name, setName] = useState(workspace.name)
   useEffect(() => setName(workspace.name), [workspace.name])
@@ -56,24 +49,6 @@ export function WorkspaceView({ workspace, state, onSelect, onNewAgent, toolbar 
 
       <div className="ws-layout">
         <div className="ws-main">
-          <section className="cards narrow" aria-label="Workspace stats">
-            <Stat label="Uptime" value={Number.isFinite(oldest) ? since(oldest) : '—'} sub={Number.isFinite(oldest) ? `Since ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''} />
-            <Stat label="CPU" value={`${cpu.toFixed(0)}%`} sub="Across services" />
-            <Stat label="Memory" value={`${mem} MB`} sub={`${withPids} process${withPids === 1 ? '' : 'es'}`} />
-          </section>
-
-          <section className="panel">
-            <div className="panel-head">
-              <h2>
-                Services <span className="muted">· {running.length} running</span>
-              </h2>
-            </div>
-            {shells.map((s) => (
-              <ShellRow key={s.id} shell={s} onSelect={onSelect} />
-            ))}
-            {!shells.length && <p className="panel-empty">No services in this folder</p>}
-          </section>
-
           <section className="panel">
             <div className="panel-head">
               <h2>
@@ -120,19 +95,6 @@ export function WorkspaceView({ workspace, state, onSelect, onNewAgent, toolbar 
               </div>
             </div>
           </section>
-          {link && (
-            <section className="card">
-              <h2>Link</h2>
-              <div className="input-box">
-                <button className="grow mono ellipsis" style={{ textAlign: 'left', fontSize: 12.5 }} onClick={() => window.corral.openExternal(`http://localhost:${link.ports[0]}`)}>
-                  localhost{primaryPort(link)}
-                </button>
-                <button className="icon-btn sm" aria-label="Copy link" title="Copy link" onClick={() => copy(`http://localhost:${link.ports[0]}`)}>
-                  {Icon.copy({ size: 14 })}
-                </button>
-              </div>
-            </section>
-          )}
           <button
             className="text-btn danger"
             style={{ alignSelf: 'flex-start' }}
@@ -143,20 +105,6 @@ export function WorkspaceView({ workspace, state, onSelect, onNewAgent, toolbar 
           </button>
         </aside>
       </div>
-    </div>
-  )
-}
-
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  const [n, unit] = splitUnit(value)
-  return (
-    <div className="card">
-      <span className="card-label">{label}</span>
-      <span className="card-value">
-        {n}
-        {unit && <span className="unit">{unit}</span>}
-      </span>
-      {sub && <span className="card-sub">{sub}</span>}
     </div>
   )
 }

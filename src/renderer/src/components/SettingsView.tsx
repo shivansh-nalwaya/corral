@@ -46,7 +46,7 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
       <header className="settings-header">
         <div>
           <h1>Settings</h1>
-          <p>App preferences, hidden shells and agent accounts</p>
+          <p>App preferences and agent accounts</p>
         </div>
         <div className="actions">{toolbar}</div>
       </header>
@@ -104,32 +104,10 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
         <section className="panel">
           <div className="panel-head settings">
             <h2>Terminal</h2>
-            <span className="muted">Colour profile for agent and shell terminals</span>
+            <span className="muted">Colour profile for agent terminals</span>
           </div>
           <TerminalProfiles onPick={(id) => update({ terminalProfile: id })} />
         </section>
-
-        {state.hiddenShells.length > 0 && (
-          <section className="panel">
-            <div className="panel-head settings">
-              <h2>Hidden shells</h2>
-              <span className="muted">{state.hiddenShells.length} hidden from the sidebar</span>
-            </div>
-            {state.hiddenShells.map((h) => (
-              <div key={h.id} className="s-row tight">
-                <span className="grow" style={{ fontSize: 13.5, fontWeight: 500 }}>
-                  {h.name}
-                </span>
-                <span className="mono muted" style={{ fontSize: 12 }}>
-                  {h.id.split(':')[0]}
-                </span>
-                <button className="btn sm" onClick={() => void window.corral.request('shell.hide', { id: h.id, hidden: false })}>
-                  Unhide
-                </button>
-              </div>
-            ))}
-          </section>
-        )}
 
         <section className="panel">
           <div className="panel-head settings">

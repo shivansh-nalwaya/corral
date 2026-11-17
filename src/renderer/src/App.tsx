@@ -6,7 +6,6 @@ import { Palette } from './components/Palette'
 import { Overview } from './components/Overview'
 import { PaneMessage, Panes } from './components/Panes'
 import { SettingsView } from './components/SettingsView'
-import { ShellView } from './components/ShellView'
 import { Sidebar, type Selection } from './components/Sidebar'
 import { WorkspaceView } from './components/WorkspaceView'
 import {
@@ -79,10 +78,6 @@ export function App() {
     if (c.kind === 'agent') {
       const agent = s.agents.find((a) => a.id === c.id) ?? (c.sessionId ? s.agents.find((a) => a.sessionId === c.sessionId) : undefined)
       return agent ? { kind: 'agent' as const, agent } : null
-    }
-    if (c.kind === 'shell') {
-      const shell = s.shells.find((x) => x.id === c.id)
-      return shell ? { kind: 'shell' as const, shell } : null
     }
     if (c.kind === 'workspace') {
       const workspace = s.workspaces.find((w) => w.id === c.id)
@@ -161,13 +156,11 @@ export function App() {
   const selection: Selection =
     focusedItem?.kind === 'agent'
       ? { kind: 'agent', id: focusedItem.agent.id }
-      : focusedItem?.kind === 'shell'
-        ? { kind: 'shell', id: focusedItem.shell.id }
-        : focusedItem?.kind === 'workspace'
-          ? { kind: 'workspace', id: focusedItem.workspace.id }
-          : focusedItem?.kind === 'settings'
-            ? { kind: 'settings' }
-            : null
+      : focusedItem?.kind === 'workspace'
+        ? { kind: 'workspace', id: focusedItem.workspace.id }
+        : focusedItem?.kind === 'settings'
+          ? { kind: 'settings' }
+          : null
   const onScreen = (c: Content) => all.length > 1 && !!leafShowing(layout.root, c)
 
   const renderPane = (leaf: Leaf, toolbar: ReactNode) => {
@@ -183,7 +176,6 @@ export function App() {
       )
     }
     if (item.kind === 'agent') return <AgentView key={item.agent.id} agent={item.agent} state={state} onSelect={open} toolbar={toolbar} focused={focused} />
-    if (item.kind === 'shell') return <ShellView key={item.shell.id} shell={item.shell} toolbar={toolbar} />
     if (item.kind === 'workspace')
       return (
         <WorkspaceView

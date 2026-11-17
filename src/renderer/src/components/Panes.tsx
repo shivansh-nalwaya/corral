@@ -101,7 +101,7 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
         {leaf.content ? (
           render(leaf, toolbar(leaf))
         ) : (
-          <PaneMessage toolbar={toolbar(leaf)} title="Empty pane" text="Pick an agent or shell in the sidebar, or drag one here." hint="⌘-click a sidebar item to open it in a new split" />
+          <PaneMessage toolbar={toolbar(leaf)} title="Empty pane" text="Pick an agent in the sidebar, or drag one here." hint="⌘-click a sidebar item to open it in a new split" />
         )}
         {zone && <div className={`drop-zone ${zone}`} />}
       </div>

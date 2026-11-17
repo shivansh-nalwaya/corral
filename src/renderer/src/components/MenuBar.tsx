@@ -1,12 +1,11 @@
 import type { AccountUsage, UsageWindow } from '../../../shared/types'
-import { STATUS_LABEL, primaryPort, since, sortAgents, useCorralState } from '../useCorral'
+import { STATUS_LABEL, since, sortAgents, useCorralState } from '../useCorral'
 import { Acct, Icon } from './ui'
 
-/** Tray dropdown: agents, servers, usage limits (requirements §9.2). */
+/** Tray dropdown: agents, usage limits (requirements §9.2). */
 export function MenuBar() {
   const state = useCorralState()
   const agents = sortAgents(state.agents)
-  const shells = state.shells.filter((s) => s.running)
 
   return (
     <div className="menubar">
@@ -24,23 +23,6 @@ export function MenuBar() {
           </button>
         ))}
         {!agents.length && <p className="empty-note">No agents</p>}
-      </section>
-
-      <section>
-        <h5 className="eyebrow">Servers</h5>
-        {shells.map((s) => (
-          <div key={s.id} className="row static">
-            <span className="dot idle" />
-            <span className="row-name">{s.name}</span>
-            <span className="row-meta">{primaryPort(s)}</span>
-            {s.source === 'defined' && (
-              <button className="icon-btn xs" aria-label="Restart" title="Restart" onClick={() => window.corral.request('shell.restart', { id: s.id })}>
-                {Icon.restart({ size: 12 })}
-              </button>
-            )}
-          </div>
-        ))}
-        {!shells.length && <p className="empty-note">Nothing running</p>}
       </section>
 
       <section>

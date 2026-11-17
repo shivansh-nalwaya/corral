@@ -1,5 +1,5 @@
-// Split-pane layout: a binary tree whose leaves each show one item (agent, shell, workspace,
-// settings) or nothing. Pure functions; App owns the state and persists it.
+// Split-pane layout: a binary tree whose leaves each show one item (agent, workspace, settings)
+// or nothing. Pure functions; App owns the state and persists it.
 import type { Selection } from './components/Sidebar'
 
 export type Content = Exclude<Selection, null>
@@ -166,7 +166,11 @@ const KEY = 'corral.layout'
 function valid(n: unknown): n is Node {
   const x = n as Node
   if (!x || typeof x.id !== 'string') return false
-  if (x.type === 'leaf') return true
+  if (x.type === 'leaf') {
+    // panes saved while Shells existed come back empty
+    if ((x.content as { kind?: string } | null)?.kind === 'shell') x.content = null
+    return true
+  }
   return x.type === 'split' && Array.isArray(x.children) && x.children.length === 2 && x.children.every(valid)
 }
 
