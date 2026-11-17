@@ -1738,6 +1738,43 @@ button.list-row:hover {
   padding: 12px 14px;
   gap: 4px;
 }
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.recent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  background: var(--sunken);
+  border: 1px solid var(--border-2);
+  min-width: 0;
+}
+.recent:hover {
+  border-color: var(--text-3);
+}
+.recent[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.recent-path {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-meta {
+  font-size: 12px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
 .folder-input {
   display: flex;
   gap: 8px;

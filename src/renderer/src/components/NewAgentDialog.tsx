@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Agent, CorralState, PermissionMode } from '../../../shared/types'
 import { Acct, Icon, tildify } from './ui'
 
@@ -11,6 +11,36 @@ interface Props {
 
 const CLAUDE_MODELS = ['opus-5-5', 'sonnet-5-5', 'haiku-5-5', 'fable-5-2']
 
+// Recently started agent setups, newest first, for one-click re-creation.
+interface Recent {
+  accountId: string
+  cwd: string
+  model: string
+  permissionMode: PermissionMode
+}
+const RECENTS_KEY = 'corral.recentAgents'
+const MAX_RECENTS = 4
+const sameRecent = (a: Recent, b: Recent) =>
+  a.accountId === b.accountId && a.cwd === b.cwd && a.model === b.model && a.permissionMode === b.permissionMode
+
+function loadRecents(): Recent[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENTS_KEY) ?? '[]')
+    return Array.isArray(v) ? (v as Recent[]) : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecent(r: Recent) {
+  try {
+    const next = [r, ...loadRecents().filter((x) => !sameRecent(x, r))].slice(0, MAX_RECENTS)
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(next))
+  } catch {
+    // storage unavailable: recents are a convenience only
+  }
+}
+
 export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Props) {
   const [accountId, setAccountId] = useState(state.accounts[0]?.id ?? 'claudeo')
   const [cwd, setCwd] = useState(initialFolder ?? state.workspaces[0]?.folder ?? '')
@@ -22,25 +52,43 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
   const effectiveMode: PermissionMode = permissionMode ?? (account?.kind === 'claude' ? 'skip' : 'default')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [recents] = useState(() =>
+    loadRecents().filter((r) => state.accounts.some((a) => a.id === r.accountId))
+  )
 
-  const create = async () => {
-    if (!cwd) return setError('Choose a folder')
+  const spawn = async (r: Recent, agentName?: string) => {
+    if (!r.cwd) return setError('Choose a folder')
+    const kind = state.accounts.find((a) => a.id === r.accountId)?.kind
     setBusy(true)
     setError(null)
     try {
       const agent = await window.corral.request<Agent>('agent.spawn', {
-        accountId,
-        cwd,
-        name: name || undefined,
-        model: model ? (account?.kind === 'claude' && CLAUDE_MODELS.includes(model) ? `claude-${model}` : model) : undefined,
-        permissionMode: effectiveMode
+        accountId: r.accountId,
+        cwd: r.cwd,
+        name: agentName || undefined,
+        model: r.model ? (kind === 'claude' && CLAUDE_MODELS.includes(r.model) ? `claude-${r.model}` : r.model) : undefined,
+        permissionMode: r.permissionMode
       })
+      saveRecent(r)
       onCreated(agent.id)
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
     }
   }
+
+  const nameRef = useRef<HTMLInputElement>(null)
+  const current: Recent = { accountId, cwd: cwd.trim(), model: model.trim(), permissionMode: effectiveMode }
+  const fill = (r: Recent) => {
+    setAccountId(r.accountId)
+    setCwd(r.cwd)
+    setModel(r.model)
+    setPermissionMode(r.permissionMode)
+    setError(null)
+    nameRef.current?.focus()
+  }
+
+  const create = () => spawn({ accountId, cwd: cwd.trim(), model: model.trim(), permissionMode: effectiveMode }, name)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,6 +125,30 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
         </div>
 
         <div className="dialog-body">
+          {recents.length > 0 && (
+            <fieldset>
+              <legend>Recent</legend>
+              <div className="recent-list">
+                {recents.map((r) => (
+                  <button
+                    type="button"
+                    key={`${r.accountId}|${r.cwd}|${r.model}|${r.permissionMode}`}
+                    className="recent"
+                    aria-pressed={sameRecent(r, current)}
+                    title={r.cwd}
+                    onClick={() => fill(r)}
+                  >
+                    <Acct id={r.accountId} />
+                    <span className="recent-path">{tildify(r.cwd)}</span>
+                    <span className="recent-meta">
+                      {[r.model, r.permissionMode === 'skip' ? 'Skip prompts' : 'Ask'].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
           <fieldset>
             <legend>Account</legend>
             <div className="choice-grid">
@@ -114,7 +186,7 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
           <div className="grid-2">
             <div className="field">
               <label htmlFor="na-name">Name</label>
-              <input id="na-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`${cwd.split('/').pop() || 'folder'}-xx`} />
+              <input id="na-name" ref={nameRef} className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder={`${cwd.split('/').pop() || 'folder'}-xx`} />
             </div>
             <div className="field">
               <label htmlFor="na-model">Model</label>
