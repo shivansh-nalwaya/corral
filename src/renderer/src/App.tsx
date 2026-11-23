@@ -4,7 +4,7 @@ import { AgentView } from './components/AgentView'
 import { NewAgentDialog } from './components/NewAgentDialog'
 import { Palette } from './components/Palette'
 import { Overview } from './components/Overview'
-import { PaneMessage, Panes } from './components/Panes'
+import { type PaneState, PaneMessage, Panes, animateLayout } from './components/Panes'
 import { SettingsView } from './components/SettingsView'
 import { Sidebar, type Selection } from './components/Sidebar'
 import { WorkspaceView } from './components/WorkspaceView'
@@ -135,7 +135,7 @@ export function App() {
         setLayout(splitLeaf(l, l.focused, e.shiftKey ? 'bottom' : 'right', null))
       } else if (e.metaKey && e.shiftKey && e.key === 'Enter') {
         handled()
-        if (leaves(l.root).length > 1) setLayout({ ...l, zoomed: l.zoomed ? null : l.focused })
+        if (leaves(l.root).length > 1) animateLayout(() => setLayout({ ...l, zoomed: l.zoomed ? null : l.focused }))
       } else if (e.metaKey && e.altKey && ARROW_EDGE[e.key]) {
         handled()
         const next = neighbor(l.root, l.focused, ARROW_EDGE[e.key])
@@ -163,7 +163,7 @@ export function App() {
           : null
   const onScreen = (c: Content) => all.length > 1 && !!leafShowing(layout.root, c)
 
-  const renderPane = (leaf: Leaf, toolbar: ReactNode) => {
+  const renderPane = (leaf: Leaf, toolbar: ReactNode, pane: PaneState) => {
     const item = resolve(leaf.content)
     const focused = layout.focused === leaf.id
     if (!item) {
@@ -175,7 +175,19 @@ export function App() {
         />
       )
     }
-    if (item.kind === 'agent') return <AgentView key={item.agent.id} agent={item.agent} state={state} onSelect={open} toolbar={toolbar} focused={focused} />
+    if (item.kind === 'agent')
+      return (
+        <AgentView
+          key={item.agent.id}
+          agent={item.agent}
+          state={state}
+          onSelect={open}
+          toolbar={toolbar}
+          focused={focused}
+          minimized={pane.minimized}
+          onToggleMinimized={pane.toggleMinimized}
+        />
+      )
     if (item.kind === 'workspace')
       return (
         <WorkspaceView
@@ -215,7 +227,7 @@ export function App() {
             onDropItem={(raw) => open(JSON.parse(raw) as Content)}
           />
         ) : (
-          <Panes layout={layout} onChange={setLayout} render={renderPane} onDrop={onDrop} />
+          <Panes layout={layout} onChange={setLayout} render={renderPane} canMinimize={(leaf) => resolve(leaf.content)?.kind === 'agent'} onDrop={onDrop} />
         )}
       </main>
       {newAgentFolder !== undefined && (

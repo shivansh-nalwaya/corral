@@ -534,6 +534,12 @@ kbd.outlined {
   background: var(--chip);
   color: var(--text);
 }
+.icon-btn.off {
+  opacity: 0.5;
+}
+.icon-btn.off:hover {
+  opacity: 1;
+}
 .icon-btn.primary {
   background: var(--accent);
   color: #fff;
@@ -1795,6 +1801,34 @@ button.list-row:hover {
   width: 30px;
   height: 30px;
   border-radius: 7px;
+}
+/* minimize/expand and zoom morph each pane to its new box (see animateLayout) */
+.pane-leaf {
+  view-transition-class: pane;
+}
+::view-transition-group(*) {
+  animation-duration: 0.22s;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+::view-transition-group(.pane) {
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+/* Unscaled and pinned top-left: content is revealed or clipped, never stretched. */
+::view-transition-old(.pane),
+::view-transition-new(.pane) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+
+/* minimized: header only, sized to content so the sibling pane takes the rest */
+.pane-leaf.minimized .view {
+  flex: 0 0 auto;
+}
+.pane-leaf.compact.minimized .view-header {
+  border-bottom: 0;
 }
 .pane-leaf.compact .panel {
   border: 0;

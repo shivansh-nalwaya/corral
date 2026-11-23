@@ -27,6 +27,8 @@ export interface Layout {
   focused: string
   /** leaf shown alone, or null */
   zoomed: string | null
+  /** leaves collapsed to their header */
+  minimized?: string[]
 }
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
@@ -69,9 +71,21 @@ function mapNode(n: Node, f: (n: Node) => Node): Node {
   return a !== m.children[0] || b !== m.children[1] ? { ...m, children: [a, b] } : m
 }
 
+/** Collapse a pane to its header, or expand it again. Minimizing leaves zoom. */
+export function toggleMinimized(l: Layout, leafId: string): Layout {
+  const min = l.minimized ?? []
+  return min.includes(leafId)
+    ? { ...l, minimized: min.filter((id) => id !== leafId), focused: leafId }
+    : { ...l, minimized: [...min, leafId], zoomed: l.zoomed === leafId ? null : l.zoomed }
+}
+
+const unminimize = (l: Layout, leafId: string) => l.minimized?.filter((id) => id !== leafId)
+
+/** New content always shows expanded. */
 export function setContent(l: Layout, leafId: string, content: Content | null): Layout {
   return {
     ...l,
+    minimized: unminimize(l, leafId),
     root: mapNode(l.root, (n) => (n.type === 'leaf' && n.id === leafId ? { ...n, content } : n))
   }
 }
@@ -86,7 +100,8 @@ export function splitLeaf(l: Layout, leafId: string, edge: Edge, content: Conten
       ? { type: 'split', id: newId(), dir, ratio: 0.5, children: first ? [fresh, n] : [n, fresh] }
       : n
   )
-  return { root, focused: fresh.id, zoomed: null }
+  // Splitting a minimized pane expands it, or the split would have nowhere to go.
+  return { root, focused: fresh.id, zoomed: null, minimized: unminimize(l, leafId) }
 }
 
 /** Remove a pane; its sibling takes the parent's place. The last pane is emptied instead. */
@@ -102,7 +117,7 @@ export function closeLeaf(l: Layout, leafId: string): Layout {
   })
   if (!sibling) return l
   const focused = l.focused === leafId ? leaves(sibling)[0].id : l.focused
-  return { root, focused, zoomed: l.zoomed === leafId ? null : l.zoomed }
+  return { root, focused, zoomed: l.zoomed === leafId ? null : l.zoomed, minimized: unminimize(l, leafId) }
 }
 
 export function setRatio(l: Layout, splitId: string, ratio: number): Layout {
@@ -179,7 +194,8 @@ export function loadLayout(): Layout {
     const l = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Layout | null
     if (l && valid(l.root)) {
       const ids = leaves(l.root).map((x) => x.id)
-      return { root: l.root, focused: ids.includes(l.focused) ? l.focused : ids[0], zoomed: null }
+      const minimized = Array.isArray(l.minimized) ? l.minimized.filter((id) => ids.includes(id)) : []
+      return { root: l.root, focused: ids.includes(l.focused) ? l.focused : ids[0], zoomed: null, minimized }
     }
   } catch {
     /* fall through */

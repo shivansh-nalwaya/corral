@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { type Content, type Edge, type Layout, type Leaf, type Node, closeLeaf, findLeaf, leaves, setRatio, splitLeaf } from '../layout'
+import { flushSync } from 'react-dom'
+import { type Content, type Edge, type Layout, type Leaf, type Node, closeLeaf, findLeaf, leaves, setRatio, splitLeaf, toggleMinimized } from '../layout'
 import { Icon } from './ui'
 
 /** MIME type for sidebar rows dragged onto panes. */
@@ -11,12 +12,29 @@ interface Props {
   layout: Layout
   onChange: (l: Layout) => void
   /** Render a pane's content. `toolbar` holds the pane controls and goes in the view's header. */
-  render: (leaf: Leaf, toolbar: ReactNode) => ReactNode
+  render: (leaf: Leaf, toolbar: ReactNode, pane: PaneState) => ReactNode
+  /** Panes whose view offers a minimize button; others never show minimized. */
+  canMinimize: (leaf: Leaf) => boolean
   /** Something was dropped on a pane: replace it (center) or split it on `zone`. */
   onDrop: (leafId: string, zone: Zone, content: Content) => void
 }
 
-export function Panes({ layout, onChange, render, onDrop }: Props) {
+/**
+ * Apply a layout change with panes morphing to their new size. The browser animates snapshots,
+ * so terminals resize once to the final size instead of on every frame.
+ */
+export function animateLayout(apply: () => void): void {
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return apply()
+  document.startViewTransition(() => flushSync(apply))
+}
+
+export interface PaneState {
+  /** collapsed to its header */
+  minimized: boolean
+  toggleMinimized: () => void
+}
+
+export function Panes({ layout, onChange, render, canMinimize, onDrop }: Props) {
   // Divider drags read the latest layout without re-binding listeners.
   const latest = useRef(layout)
   latest.current = layout
@@ -35,6 +53,9 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
 
   const multi = leaves(layout.root).length > 1
   const zoomedLeaf = layout.zoomed ? findLeaf(layout.root, layout.zoomed) : undefined
+  // A zoomed pane always shows in full. A split counts as minimized when everything in it is.
+  const minSet = new Set(zoomedLeaf ? [] : (layout.minimized ?? []))
+  const isMin = (n: Node): boolean => (n.type === 'leaf' ? minSet.has(n.id) && canMinimize(n) : isMin(n.children[0]) && isMin(n.children[1]))
 
   const toolbar = (leaf: Leaf) => (
     <div className="pane-tools">
@@ -49,7 +70,7 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
           className="pane-tool"
           aria-label={layout.zoomed === leaf.id ? 'Restore' : 'Maximize'}
           title={layout.zoomed === leaf.id ? 'Restore (⇧⌘↩)' : 'Maximize (⇧⌘↩)'}
-          onClick={() => onChange({ ...latest.current, zoomed: latest.current.zoomed === leaf.id ? null : leaf.id, focused: leaf.id })}
+          onClick={() => animateLayout(() => onChange({ ...latest.current, zoomed: latest.current.zoomed === leaf.id ? null : leaf.id, focused: leaf.id }))}
         >
           {layout.zoomed === leaf.id ? Icon.restore() : Icon.maximize()}
         </button>
@@ -75,10 +96,13 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
   const renderLeaf = (leaf: Leaf) => {
     const focused = multi && layout.focused === leaf.id
     const zone = hover?.leaf === leaf.id ? hover.zone : null
+    const minimized = isMin(leaf)
+    const pane: PaneState = { minimized, toggleMinimized: () => animateLayout(() => onChange(toggleMinimized(latest.current, leaf.id))) }
     return (
       <div
         key={leaf.id}
-        className={`pane-leaf${multi && !zoomedLeaf ? ' compact' : ''}${focused ? ' focused' : ''}`}
+        className={`pane-leaf${multi && !zoomedLeaf ? ' compact' : ''}${focused ? ' focused' : ''}${minimized && multi ? ' minimized' : ''}`}
+        style={{ viewTransitionName: `pane-${leaf.id}` }}
         onMouseDownCapture={() => layout.focused !== leaf.id && onChange({ ...latest.current, focused: leaf.id })}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes(DRAG_MIME)) return
@@ -99,7 +123,7 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
         }}
       >
         {leaf.content ? (
-          render(leaf, toolbar(leaf))
+          render(leaf, toolbar(leaf), pane)
         ) : (
           <PaneMessage toolbar={toolbar(leaf)} title="Empty pane" text="Pick an agent in the sidebar, or drag one here." hint="⌘-click a sidebar item to open it in a new split" />
         )}
@@ -110,6 +134,22 @@ export function Panes({ layout, onChange, render, onDrop }: Props) {
 
   const renderNode = (n: Node): ReactNode => {
     if (n.type === 'leaf') return renderLeaf(n)
+    const minA = isMin(n.children[0])
+    const minB = isMin(n.children[1])
+    if (minA || minB) {
+      // Minimized children shrink to their headers and the other child takes the rest.
+      // Side by side, a minimized header moves up into a strip above its full-width sibling.
+      const order = n.dir === 'row' && minB && !minA ? [n.children[1], n.children[0]] : n.children
+      return (
+        <div key={n.id} className="pane-split is-col">
+          {order.map((c, i) => (
+            <div key={c.id} className="pane-slot" style={{ flex: isMin(c) ? '0 0 auto' : '1 1 0', marginTop: i ? 12 : 0 }}>
+              {renderNode(c)}
+            </div>
+          ))}
+        </div>
+      )
+    }
     const startDrag = (e: React.MouseEvent<HTMLDivElement>) => {
       e.preventDefault()
       const box = e.currentTarget.parentElement!.getBoundingClientRect()

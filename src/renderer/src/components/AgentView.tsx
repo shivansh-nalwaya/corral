@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent, CorralState, SubagentInfo } from '../../../shared/types'
 import { since, useNow } from '../useCorral'
 import { EditableTitle } from './EditableTitle'
@@ -15,16 +15,25 @@ interface Props {
   toolbar?: ReactNode
   /** this pane has focus: the terminal takes keyboard input */
   focused?: boolean
+  /** collapsed to the header alone */
+  minimized?: boolean
+  onToggleMinimized?: () => void
 }
 
-export function AgentView({ agent, state, onSelect, toolbar, focused = true }: Props) {
+export function AgentView({ agent, state, onSelect, toolbar, focused = true, minimized = false, onToggleMinimized }: Props) {
   const st = agent.stats
   const ctxPct = st?.contextTokens && st.contextWindow ? (st.contextTokens / st.contextWindow) * 100 : undefined
   const account = state.accounts.find((a) => a.id === agent.accountId)
   const model = st?.model?.replace(/^claude-/, '')
 
   const rename = (name: string) => void window.corral.request('agent.rename', { key: agent.sessionId ?? agent.id, name })
-  const interrupt = () => agent.ptyId && window.corral.request('pty.write', { ptyId: agent.ptyId, data: '\x1b' })
+  const muted = useMuted(agent)
+  const toggleMute = () => {
+    if (!muted) return setMuted(agent.sessionId ?? agent.id, true)
+    // it may have been muted under its agent id before the session id was known
+    setMuted(agent.id, false)
+    if (agent.sessionId) setMuted(agent.sessionId, false)
+  }
   const kill = () => {
     if (agent.ptyId && confirm(`End ${agent.name}?`)) void window.corral.request('pty.kill', { ptyId: agent.ptyId })
   }
@@ -89,15 +98,23 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
           <IconButton label="Open in editor" className="hide-compact" onClick={() => window.corral.openIn('editor', agent.cwd)}>
             {Icon.code({ size: 17 })}
           </IconButton>
+          <IconButton
+            label={muted ? 'Notifications off — click to turn on' : 'Notifications on — click to turn off'}
+            className={muted ? 'off' : ''}
+            aria-pressed={!muted}
+            onClick={toggleMute}
+          >
+            {muted ? Icon.bellOff({ size: 17 }) : Icon.bell({ size: 17 })}
+          </IconButton>
+          {onToggleMinimized && (
+            <IconButton label={minimized ? 'Expand' : 'Minimize'} onClick={onToggleMinimized}>
+              {minimized ? Icon.expand({ size: 17 }) : Icon.minimize({ size: 17 })}
+            </IconButton>
+          )}
           {agent.owned ? (
-            <>
-              <IconButton label="Interrupt (send Esc)" onClick={interrupt}>
-                {Icon.pause({ size: 17 })}
-              </IconButton>
-              <IconButton label="Kill agent" tone="danger" onClick={kill}>
-                {Icon.power({ size: 17 })}
-              </IconButton>
-            </>
+            <IconButton label="Kill agent" tone="danger" onClick={kill}>
+              {Icon.power({ size: 17 })}
+            </IconButton>
           ) : (
             <IconButton
               label={takingOver ? 'Taking over…' : agent.sessionId ? 'Take over — resume this session inside Corral' : 'Take over (session id not found yet)'}
@@ -114,164 +131,199 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true }: P
         </div>
       </header>
 
-      <section className="cards wide" aria-label="Agent stats">
-        <div className="card stat yellow">
-          <div className="stat-head">
-            <span className="stat-icon">{Icon.gauge()}</span>
-            <h2>Context</h2>
-            {model && <span className="mono">{model}</span>}
-          </div>
-          {ctxPct !== undefined ? (
-            <>
-              <div className="big">
-                <span style={{ color: '#F5C164' }}>
-                  {ctxPct < 10 ? ctxPct.toFixed(1) : Math.round(ctxPct)}
-                  <small>%</small>
-                </span>
-                <span>used</span>
+      {!minimized && (
+        <>
+          <section className="cards wide" aria-label="Agent stats">
+            <div className="card stat yellow">
+              <div className="stat-head">
+                <span className="stat-icon">{Icon.gauge()}</span>
+                <h2>Context</h2>
+                {model && <span className="mono">{model}</span>}
               </div>
-              <div className="bar lg">
-                <span className={ctxPct >= 90 ? 'crit' : 'warn'} style={{ width: `${Math.min(100, ctxPct)}%` }} />
-              </div>
-              <span className="card-sub mono">
-                {fmtTokens(st!.contextTokens!)} / {fmtTokens(st!.contextWindow!)} tokens
-              </span>
-            </>
-          ) : (
-            <span className="card-value muted">—</span>
-          )}
-        </div>
-
-        <div className="card stat blue">
-          <div className="stat-head">
-            <span className="stat-icon">{Icon.arrows()}</span>
-            <h2>Tokens</h2>
-            <span className="mono" title="Estimate at API list prices">
-              {st ? `$${st.costUSD < 10 ? st.costUSD.toFixed(2) : Math.round(st.costUSD)}` : 'this session'}
-            </span>
-          </div>
-          {st ? (
-            <>
-              <div className="big">
-                <span style={{ color: '#9DB8FF' }}>{fmtTokens(st.input + st.cacheWrite + st.cacheRead + st.output)}</span>
-                <span>total</span>
-              </div>
-              <TokenBar input={st.input + st.cacheWrite + st.cacheRead} output={st.output} />
-              <div
-                className="kv"
-                title={`input ${st.input.toLocaleString()} · cache write ${st.cacheWrite.toLocaleString()} · cache read ${st.cacheRead.toLocaleString()} · output ${st.output.toLocaleString()}`}
-              >
-                <div>
-                  <span className="swatch" style={{ background: 'var(--blue)' }} />
-                  Input
-                  <span className="mono">{fmtTokens(st.input + st.cacheWrite + st.cacheRead)}</span>
-                </div>
-                <div>
-                  <span className="swatch" style={{ background: 'var(--purple)' }} />
-                  Output
-                  <span className="mono">{fmtTokens(st.output)}</span>
-                </div>
-              </div>
-            </>
-          ) : (
-            <span className="card-value muted">—</span>
-          )}
-        </div>
-
-        <div className="card stat green">
-          <div className="stat-head">
-            <span className="stat-icon">{Icon.terminal({ size: 17, strokeWidth: 2 })}</span>
-            <h2>Background tasks</h2>
-            <span className="mono" style={{ color: tasks.length ? '#6FE3A8' : undefined }}>
-              {tasks.length ? `${tasks.length} running` : 'none'}
-            </span>
-          </div>
-          {tasks.length ? (
-            <div className="mini-list">
-              {tasks.slice(0, 4).map((t) => (
-                <div key={t.pid} className="mini-row">
-                  <Dot tone="ok" small />
-                  <div>
-                    <code className="ellipsis" title={t.command}>
-                      {shortCommand(t.command)}
-                    </code>
-                    <span className="meta">
-                      {t.startedAt ? since(t.startedAt) : ''}
-                      {t.startedAt && t.ports.length ? ' · ' : ''}
-                      {t.ports.length
-                        ? t.ports.map((p, i) => (
-                            <span key={p}>
-                              {i > 0 && ' · '}
-                              <button className="link-btn" onClick={() => window.corral.openExternal(`http://localhost:${p}`)}>
-                                :{p}
-                              </button>
-                            </span>
-                          ))
-                        : null}
+              {ctxPct !== undefined ? (
+                <>
+                  <div className="big">
+                    <span style={{ color: '#F5C164' }}>
+                      {ctxPct < 10 ? ctxPct.toFixed(1) : Math.round(ctxPct)}
+                      <small>%</small>
                     </span>
+                    <span>used</span>
                   </div>
-                  <button
-                    className="icon-btn sm"
-                    aria-label={`Stop ${shortCommand(t.command)}`}
-                    title="Stop"
-                    onClick={() => confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('process.killTree', { pid: t.pid })}
+                  <div className="bar lg">
+                    <span className={ctxPct >= 90 ? 'crit' : 'warn'} style={{ width: `${Math.min(100, ctxPct)}%` }} />
+                  </div>
+                  <span className="card-sub mono">
+                    {fmtTokens(st!.contextTokens!)} / {fmtTokens(st!.contextWindow!)} tokens
+                  </span>
+                </>
+              ) : (
+                <span className="card-value muted">—</span>
+              )}
+            </div>
+
+            <div className="card stat blue">
+              <div className="stat-head">
+                <span className="stat-icon">{Icon.arrows()}</span>
+                <h2>Tokens</h2>
+                <span className="mono" title="Estimate at API list prices">
+                  {st ? `$${st.costUSD < 10 ? st.costUSD.toFixed(2) : Math.round(st.costUSD)}` : 'this session'}
+                </span>
+              </div>
+              {st ? (
+                <>
+                  <div className="big">
+                    <span style={{ color: '#9DB8FF' }}>{fmtTokens(st.input + st.cacheWrite + st.cacheRead + st.output)}</span>
+                    <span>total</span>
+                  </div>
+                  <TokenBar input={st.input + st.cacheWrite + st.cacheRead} output={st.output} />
+                  <div
+                    className="kv"
+                    title={`input ${st.input.toLocaleString()} · cache write ${st.cacheWrite.toLocaleString()} · cache read ${st.cacheRead.toLocaleString()} · output ${st.output.toLocaleString()}`}
                   >
-                    {Icon.stop({ size: 11 })}
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="card-sub muted">Nothing running in the background</span>
-          )}
-        </div>
-
-        {subagents.length > 0 && (
-          <div className="card stat purple">
-            <div className="stat-head">
-              <span className="stat-icon">{Icon.branch()}</span>
-              <h2>Sub-agents</h2>
-              <SubagentCount list={st!.subagents!} />
-            </div>
-            <div className="mini-list">
-              {subagents.map((s) => {
-                const state = subagentState(s)
-                return (
-                  <div key={s.id} className="mini-row">
-                    <Dot tone={state === 'Running' ? 'running' : state === 'Done' ? 'ok' : 'off'} small />
                     <div>
-                      <span className="title ellipsis">{s.description}</span>
-                      <span className="meta mono">
-                        {s.agentType} · {duration(s)}
-                      </span>
+                      <span className="swatch" style={{ background: 'var(--blue)' }} />
+                      Input
+                      <span className="mono">{fmtTokens(st.input + st.cacheWrite + st.cacheRead)}</span>
                     </div>
-                    <span className={`state ${state === 'Running' ? 'tone-running' : state === 'Done' ? 'tone-ok' : 'tone-dim'}`}>{state}</span>
+                    <div>
+                      <span className="swatch" style={{ background: 'var(--purple)' }} />
+                      Output
+                      <span className="mono">{fmtTokens(st.output)}</span>
+                    </div>
                   </div>
-                )
-              })}
+                </>
+              ) : (
+                <span className="card-value muted">—</span>
+              )}
             </div>
-          </div>
-        )}
-      </section>
 
-      <section className="panel fill">
-        <div className="panel-head hide-head">
-          <h2>Session</h2>
-          <span className="muted">{agent.owned ? 'Live' : 'Read-only'}</span>
-        </div>
-        {!agent.owned && (
-          <div className="empty-state">
-            <span className="tile">{Icon.terminal({ size: 22 })}</span>
-            <h3>Started outside Corral</h3>
-            <p>Status is mirrored here while it runs. Take it over to chat with the agent from this window.</p>
-            {takeOverError && <p className="error">{takeOverError}</p>}
-            <span className="hide-compact">{takeOverBtn('Take over session')}</span>
-          </div>
-        )}
-        {agent.owned && agent.ptyId && <Terminal ptyId={agent.ptyId} focused={focused} />}
-      </section>
+            <div className="card stat green">
+              <div className="stat-head">
+                <span className="stat-icon">{Icon.terminal({ size: 17, strokeWidth: 2 })}</span>
+                <h2>Background tasks</h2>
+                <span className="mono" style={{ color: tasks.length ? '#6FE3A8' : undefined }}>
+                  {tasks.length ? `${tasks.length} running` : 'none'}
+                </span>
+              </div>
+              {tasks.length ? (
+                <div className="mini-list">
+                  {tasks.slice(0, 4).map((t) => (
+                    <div key={t.pid} className="mini-row">
+                      <Dot tone="ok" small />
+                      <div>
+                        <code className="ellipsis" title={t.command}>
+                          {shortCommand(t.command)}
+                        </code>
+                        <span className="meta">
+                          {t.startedAt ? since(t.startedAt) : ''}
+                          {t.startedAt && t.ports.length ? ' · ' : ''}
+                          {t.ports.length
+                            ? t.ports.map((p, i) => (
+                                <span key={p}>
+                                  {i > 0 && ' · '}
+                                  <button className="link-btn" onClick={() => window.corral.openExternal(`http://localhost:${p}`)}>
+                                    :{p}
+                                  </button>
+                                </span>
+                              ))
+                            : null}
+                        </span>
+                      </div>
+                      <button
+                        className="icon-btn sm"
+                        aria-label={`Stop ${shortCommand(t.command)}`}
+                        title="Stop"
+                        onClick={() =>
+                          confirm(`Stop ${shortCommand(t.command)} (PID ${t.pid})?`) && void window.corral.request('process.killTree', { pid: t.pid })
+                        }
+                      >
+                        {Icon.stop({ size: 11 })}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <span className="card-sub muted">Nothing running in the background</span>
+              )}
+            </div>
+
+            {subagents.length > 0 && (
+              <div className="card stat purple">
+                <div className="stat-head">
+                  <span className="stat-icon">{Icon.branch()}</span>
+                  <h2>Sub-agents</h2>
+                  <SubagentCount list={st!.subagents!} />
+                </div>
+                <div className="mini-list">
+                  {subagents.map((s) => {
+                    const state = subagentState(s)
+                    return (
+                      <div key={s.id} className="mini-row">
+                        <Dot tone={state === 'Running' ? 'running' : state === 'Done' ? 'ok' : 'off'} small />
+                        <div>
+                          <span className="title ellipsis">{s.description}</span>
+                          <span className="meta mono">
+                            {s.agentType} · {duration(s)}
+                          </span>
+                        </div>
+                        <span className={`state ${state === 'Running' ? 'tone-running' : state === 'Done' ? 'tone-ok' : 'tone-dim'}`}>{state}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="panel fill">
+            <div className="panel-head hide-head">
+              <h2>Session</h2>
+              <span className="muted">{agent.owned ? 'Live' : 'Read-only'}</span>
+            </div>
+            {!agent.owned && (
+              <div className="empty-state">
+                <span className="tile">{Icon.terminal({ size: 22 })}</span>
+                <h3>Started outside Corral</h3>
+                <p>Status is mirrored here while it runs. Take it over to chat with the agent from this window.</p>
+                {takeOverError && <p className="error">{takeOverError}</p>}
+                <span className="hide-compact">{takeOverBtn('Take over session')}</span>
+              </div>
+            )}
+            {agent.owned && agent.ptyId && <Terminal ptyId={agent.ptyId} focused={focused} />}
+          </section>
+        </>
+      )}
     </div>
   )
+}
+
+// Muted sessions live in the main process (it sends the notifications); mirrored here.
+let mutedKeys = new Set<string>()
+const mutedListeners = new Set<() => void>()
+const setMutedKeys = (keys: string[]) => {
+  mutedKeys = new Set(keys)
+  mutedListeners.forEach((l) => l())
+}
+void window.corral.getMuted().then(setMutedKeys)
+window.corral.on('app:muted', (keys) => setMutedKeys(keys as string[]))
+
+function setMuted(key: string, on: boolean): void {
+  const next = new Set(mutedKeys)
+  if (on) next.add(key)
+  else next.delete(key)
+  setMutedKeys([...next]) // show it at once; main confirms with app:muted
+  void window.corral.setMuted(key, on)
+}
+
+function useMuted(agent: Agent): boolean {
+  const keys = useSyncExternalStore(
+    (l) => {
+      mutedListeners.add(l)
+      return () => mutedListeners.delete(l)
+    },
+    () => mutedKeys
+  )
+  return keys.has(agent.sessionId ?? '') || keys.has(agent.id)
 }
 
 function DetailsButton({

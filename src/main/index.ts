@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, Notification, Tray, app, dialog, globalShortcut, ipcMain, nativeImage, screen, shell } from 'electron'
 import type { CorralState } from '../shared/types'
@@ -13,6 +14,39 @@ let mainWindow: BrowserWindow | null = null
 let menuWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let lastState: CorralState | null = null
+
+// Sessions with notifications turned off, keyed by session id (else agent id). Kept here, next
+// to the notifications, so it works with whatever helper build is running.
+const MUTED_PATH = join(app.getPath('userData'), 'muted.json')
+let muted = new Set<string>()
+try {
+  muted = new Set(JSON.parse(readFileSync(MUTED_PATH, 'utf8')) as string[])
+} catch {
+  /* none yet */
+}
+const isMuted = (a: { id: string; sessionId?: string }) => muted.has(a.sessionId ?? '') || muted.has(a.id)
+function saveMuted(): void {
+  try {
+    writeFileSync(MUTED_PATH, JSON.stringify([...muted]))
+  } catch {
+    /* best effort */
+  }
+  broadcastToWindows('app:muted', [...muted])
+}
+/** /clear and /resume give the same agent a new session id: keep it muted. */
+function carryMuted(prev: CorralState | null, next: CorralState): void {
+  if (!prev) return
+  const before = new Map(prev.agents.map((a) => [a.id, a]))
+  let changed = false
+  for (const a of next.agents) {
+    const old = before.get(a.id)
+    if (old?.sessionId && a.sessionId && old.sessionId !== a.sessionId && muted.has(old.sessionId) && !muted.has(a.sessionId)) {
+      muted.add(a.sessionId)
+      changed = true
+    }
+  }
+  if (changed) saveMuted()
+}
 
 const webPreferences = {
   preload: join(__dirname, '../preload/index.js'),
@@ -103,7 +137,7 @@ function notifyTransitions(prev: CorralState | null, next: CorralState): void {
   const before = new Map(prev.agents.map((a) => [a.id, a.status]))
   for (const a of next.agents) {
     const was = before.get(a.id)
-    if (!was || was === a.status) continue
+    if (!was || was === a.status || isMuted(a)) continue
     if (a.status === 'waiting') new Notification({ title: `${a.name} needs input`, body: a.cwd }).show()
     else if (was === 'running' && a.status === 'idle') new Notification({ title: `${a.name} finished`, body: a.cwd }).show()
   }
@@ -180,6 +214,13 @@ ipcMain.handle('app:quitAll', async () => {
   }
 })
 
+ipcMain.handle('app:getMuted', () => [...muted])
+ipcMain.handle('app:setMuted', (_e, key: string, on: boolean) => {
+  if (on) muted.add(key)
+  else muted.delete(key)
+  saveMuted()
+})
+
 ipcMain.handle('app:openExternal', (_e, url: string) => {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url)
 })
@@ -188,6 +229,7 @@ app.whenReady().then(async () => {
   helper.onEvent((event, data) => {
     if (event === 'state') {
       const state = data as CorralState
+      carryMuted(lastState, state)
       notifyTransitions(lastState, state)
       lastState = state
       updateTray(state)

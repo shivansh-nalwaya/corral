@@ -5,7 +5,7 @@ import type { CorralApi } from './api'
 const api: CorralApi = {
   request: (method, params) => ipcRenderer.invoke('helper:request', method, params),
   on: (event, cb) => {
-    const channel = event === 'palette:open' ? event : `helper:${event}`
+    const channel = event.includes(':') ? event : `helper:${event}`
     const listener = (_e: IpcRendererEvent, data: unknown) => cb(data)
     ipcRenderer.on(channel, listener)
     return () => ipcRenderer.removeListener(channel, listener)
@@ -15,6 +15,8 @@ const api: CorralApi = {
   openMain: () => ipcRenderer.invoke('app:openMain'),
   setDockHidden: (hidden) => ipcRenderer.invoke('app:setDockHidden', hidden),
   quitAll: () => ipcRenderer.invoke('app:quitAll'),
+  getMuted: () => ipcRenderer.invoke('app:getMuted'),
+  setMuted: (key, muted) => ipcRenderer.invoke('app:setMuted', key, muted),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url)
 }
 

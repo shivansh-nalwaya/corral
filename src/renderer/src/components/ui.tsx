@@ -76,7 +76,10 @@ export const Icon = {
       p
     ),
   play: (p: IconProps = {}) => svg(<path d="M7 5v14l12-7z" />, { size: 14, ...p }, true),
-  pause: (p: IconProps = {}) => svg(<><circle cx="12" cy="12" r="9" /><path d="M10 9v6M14 9v6" /></>, p),
+  bell: (p: IconProps = {}) => svg(<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4" />, p),
+  bellOff: (p: IconProps = {}) => svg(<path d="M8.6 5.2A6 6 0 0 1 18 11v4M6 11v5l-1.5 2H18M10 21h4M3 3l18 18" />, p),
+  minimize: (p: IconProps = {}) => svg(<path d="M6 12h12" />, p),
+  expand: (p: IconProps = {}) => svg(<rect x="5" y="5" width="14" height="14" rx="2" />, p),
   power: (p: IconProps = {}) => svg(<><path d="M12 3v9" /><path d="M6.3 6.3a8 8 0 1 0 11.4 0" /></>, p),
   takeOver: (p: IconProps = {}) => svg(<><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" /><path d="M3 12h11M10 8l4 4-4 4" /></>, p),
   lines: (p: IconProps = {}) => svg(<path d="M4 6h16M4 10h10M4 14h16M4 18h7" />, { size: 20, ...p })
