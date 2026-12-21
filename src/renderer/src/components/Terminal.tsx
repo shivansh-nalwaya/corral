@@ -43,7 +43,9 @@ function acquire(ptyId: string, profile: TerminalProfile): LiveTerminal {
     allowTransparency: true,
     macOptionIsMeta: true,
     scrollback: 10_000,
-    theme: xtermTheme(profile)
+    theme: xtermTheme(profile),
+    // OSC 8 hyperlinks (agents print these): open in the default browser, no confirm() prompt.
+    linkHandler: { activate: (_e, uri) => void window.corral.openExternal(uri) }
   })
   const fit = new FitAddon()
   term.loadAddon(fit)

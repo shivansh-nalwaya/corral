@@ -56,6 +56,16 @@ const webPreferences = {
 }
 
 function loadRenderer(win: BrowserWindow, view: 'main' | 'menubar'): void {
+  // Links never open inside Corral: web URLs go to the default browser, the rest are dropped.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url === win.webContents.getURL()) return
+    e.preventDefault()
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+  })
   if (isDev) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${view}`)
   else void win.loadFile(join(__dirname, '../renderer/index.html'), { hash: view })
 }
