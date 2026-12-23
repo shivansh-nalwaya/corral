@@ -5,6 +5,7 @@ import type { Agent, AgentStatus, SpawnAgentParams } from '../shared/types'
 import { cleanEnv, resolveTools, sh } from './env'
 import type { PtyManager } from './pty'
 import type { Store } from './store'
+import { TITLE_BACKUP_DIR, stripCustomTitle } from './titles'
 import { findTranscript, sessionStats } from './transcript'
 
 interface HookParams {
@@ -126,6 +127,9 @@ export class AgentRegistry {
     if (event === 'SessionEnd') {
       // /clear ends the session but the process lives on; its next SessionStart finds it by pid.
       if (agent && !agent.owned && h.payload?.reason !== 'clear') this.agents.delete(agent.id)
+      // Corral named this session with --name; once it ends, give /resume back its description.
+      const transcript = h.payload?.transcript_path
+      if (agent?.owned && typeof transcript === 'string') this.stripTitleLater(transcript)
       this.changed()
       return
     }
@@ -252,6 +256,19 @@ export class AgentRegistry {
       }
     }
     return null
+  }
+
+  /** Waits for the ended session to finish writing, then strips its /resume title (see titles.ts). */
+  private stripTitleLater(transcript: string, attempt = 0): void {
+    setTimeout(() => {
+      stripCustomTitle(transcript, TITLE_BACKUP_DIR)
+        .then((r) => {
+          if (r === 'busy' && attempt < 3) this.stripTitleLater(transcript, attempt + 1)
+        })
+        .catch(() => {
+          /* transcript missing or unreadable; nothing to fix */
+        })
+    }, 5000)
   }
 
   /**

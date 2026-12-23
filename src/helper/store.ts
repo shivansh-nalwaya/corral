@@ -13,6 +13,10 @@ export interface StoreData {
   archived: string[]
   /** icon/colour choices keyed like renames (session id, else agent id) */
   appearances: Record<string, AgentAppearance>
+  /** sessions changed before this time were already swept for --name titles (titles.ts) */
+  titlesSweptAt?: number
+  /** TITLE_SWEEP_VERSION of that sweep; a newer version sweeps everything again */
+  titlesSweepVersion?: number
   settings: {
     hideDock: boolean
     editor: string // app name passed to `open -a`

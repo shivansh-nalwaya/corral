@@ -13,6 +13,7 @@ import { hooksInstalled, installHooks, uninstallHooks } from './hooks'
 import { PtyManager } from './pty'
 import { ProcessScanner } from './processes'
 import { Store } from './store'
+import { QUIET_MS, TITLE_BACKUP_DIR, TITLE_SWEEP_VERSION, pruneBackups, sweepConfigDir } from './titles'
 import { UsageTracker } from './usage'
 
 const RESOURCES = process.env.CORRAL_RESOURCES ?? join(__dirname, '..', '..', 'resources')
@@ -233,8 +234,26 @@ async function main(): Promise<void> {
   void tick()
   setInterval(() => void tick(), 3000)
 
+  // Sessions that ended while Corral was not running still carry their --name title.
+  setTimeout(() => void sweepTitles(), 30_000)
+
   process.on('SIGTERM', shutdown)
   process.on('SIGINT', shutdown)
+}
+
+async function sweepTitles(): Promise<void> {
+  // Files written within QUIET_MS are skipped now, so look at them again next time.
+  const startedAt = Date.now() - QUIET_MS
+  const since = store.data.titlesSweepVersion === TITLE_SWEEP_VERSION ? (store.data.titlesSweptAt ?? 0) : 0
+  let total = 0
+  for (const account of store.data.accounts.filter((a) => a.kind === 'claude')) {
+    total += await sweepConfigDir(account.configDir, TITLE_BACKUP_DIR, since).catch(() => 0)
+  }
+  store.data.titlesSweptAt = startedAt
+  store.data.titlesSweepVersion = TITLE_SWEEP_VERSION
+  store.save()
+  await pruneBackups(TITLE_BACKUP_DIR)
+  log('title sweep: stripped', total, 'sessions')
 }
 
 void main()
