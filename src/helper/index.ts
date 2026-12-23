@@ -13,7 +13,7 @@ import { hooksInstalled, installHooks, uninstallHooks } from './hooks'
 import { PtyManager } from './pty'
 import { ProcessScanner } from './processes'
 import { Store } from './store'
-import { QUIET_MS, TITLE_BACKUP_DIR, TITLE_SWEEP_VERSION, pruneBackups, sweepConfigDir } from './titles'
+import { TITLE_BACKUP_DIR, TITLE_SWEEP_VERSION, pruneBackups, sweepConfigDir } from './titles'
 import { UsageTracker } from './usage'
 
 const RESOURCES = process.env.CORRAL_RESOURCES ?? join(__dirname, '..', '..', 'resources')
@@ -242,18 +242,19 @@ async function main(): Promise<void> {
 }
 
 async function sweepTitles(): Promise<void> {
-  // Files written within QUIET_MS are skipped now, so look at them again next time.
-  const startedAt = Date.now() - QUIET_MS
-  const since = store.data.titlesSweepVersion === TITLE_SWEEP_VERSION ? (store.data.titlesSweptAt ?? 0) : 0
-  let total = 0
+  // One pass per TITLE_SWEEP_VERSION; afterwards the hooks keep titles in order as sessions change.
+  if (store.data.titlesSweepVersion === TITLE_SWEEP_VERSION) return
+  let stripped = 0
+  let restored = 0
   for (const account of store.data.accounts.filter((a) => a.kind === 'claude')) {
-    total += await sweepConfigDir(account.configDir, TITLE_BACKUP_DIR, since).catch(() => 0)
+    const r = await sweepConfigDir(account.configDir, TITLE_BACKUP_DIR).catch(() => ({ stripped: 0, restored: 0 }))
+    stripped += r.stripped
+    restored += r.restored
   }
-  store.data.titlesSweptAt = startedAt
   store.data.titlesSweepVersion = TITLE_SWEEP_VERSION
   store.save()
   await pruneBackups(TITLE_BACKUP_DIR)
-  log('title sweep: stripped', total, 'sessions')
+  log('title sweep: stripped', stripped, 'restored', restored, 'sessions')
 }
 
 void main()

@@ -5,7 +5,7 @@ import type { Agent, AgentStatus, SpawnAgentParams } from '../shared/types'
 import { cleanEnv, resolveTools, sh } from './env'
 import type { PtyManager } from './pty'
 import type { Store } from './store'
-import { TITLE_BACKUP_DIR, stripCustomTitle } from './titles'
+import { TITLE_BACKUP_DIR, stripIfSuperseded } from './titles'
 import { findTranscript, sessionStats } from './transcript'
 
 interface HookParams {
@@ -41,6 +41,8 @@ export class AgentRegistry {
   private agents = new Map<string, Agent>()
   /** agent id -> transcript path reported by hooks (payload.transcript_path) */
   private transcripts = new Map<string, string>()
+  /** agent id -> transcript of its previous session, whose title goes once the new one has it */
+  private supersededTranscripts = new Map<string, string>()
 
   constructor(
     private store: Store,
@@ -127,9 +129,6 @@ export class AgentRegistry {
     if (event === 'SessionEnd') {
       // /clear ends the session but the process lives on; its next SessionStart finds it by pid.
       if (agent && !agent.owned && h.payload?.reason !== 'clear') this.agents.delete(agent.id)
-      // Corral named this session with --name; once it ends, give /resume back its description.
-      const transcript = h.payload?.transcript_path
-      if (agent?.owned && typeof transcript === 'string') this.stripTitleLater(transcript)
       this.changed()
       return
     }
@@ -151,6 +150,7 @@ export class AgentRegistry {
     }
     if (sessionId) this.setSessionId(agent, sessionId)
     if (typeof h.payload?.transcript_path === 'string') this.transcripts.set(agent.id, h.payload.transcript_path)
+    if (event === 'Stop' || event === 'UserPromptSubmit') this.stripSupersededTitle(agent.id)
     agent.statusSource = 'hook'
     const next = event === 'Notification' ? notificationStatus(h.payload) : HOOK_STATUS[event]
     if (next && next !== agent.status) {
@@ -258,17 +258,21 @@ export class AgentRegistry {
     return null
   }
 
-  /** Waits for the ended session to finish writing, then strips its /resume title (see titles.ts). */
-  private stripTitleLater(transcript: string, attempt = 0): void {
-    setTimeout(() => {
-      stripCustomTitle(transcript, TITLE_BACKUP_DIR)
-        .then((r) => {
-          if (r === 'busy' && attempt < 3) this.stripTitleLater(transcript, attempt + 1)
-        })
-        .catch(() => {
-          /* transcript missing or unreadable; nothing to fix */
-        })
-    }, 5000)
+  /**
+   * After /clear Claude copies the title to the new session once it starts writing. When it has,
+   * drop the old session's title so /resume shows that one's own description (see titles.ts).
+   */
+  private stripSupersededTitle(agentId: string): void {
+    const prev = this.supersededTranscripts.get(agentId)
+    const next = this.transcripts.get(agentId)
+    if (!prev || !next || prev === next) return
+    stripIfSuperseded(prev, next, TITLE_BACKUP_DIR)
+      .then((done) => {
+        if (done && this.supersededTranscripts.get(agentId) === prev) this.supersededTranscripts.delete(agentId)
+      })
+      .catch(() => {
+        /* transcript missing or unreadable; try again on the next turn */
+      })
   }
 
   /**
@@ -279,6 +283,8 @@ export class AgentRegistry {
     const prev = a.sessionId
     a.sessionId = next
     if (!prev || prev === next) return
+    const prevTranscript = this.transcripts.get(a.id)
+    if (a.owned && prevTranscript) this.supersededTranscripts.set(a.id, prevTranscript)
     const { renames, appearances } = this.store.data
     let dirty = false
     if (renames[prev] !== undefined && renames[next] === undefined) {

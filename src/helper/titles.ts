@@ -12,14 +12,15 @@ export const TITLE_BACKUP_DIR = join(SUPPORT_DIR, 'title-backups')
 //   <sessionId>/custom-title.json            sidecar /resume reads first; on /clear the title
 //                                            is copied to the new session ("by":"carried")
 // After many /clears every old session in /resume carries the same title, so none can be told
-// apart. Once a session has ended, drop its titles: /resume then falls back to the session's
-// own description, while agent-name (the tag) stays.
+// apart. Once a newer session holds the title, drop it from the older one: /resume then shows
+// that session's own description, while agent-name (the tag) stays. The newest session keeps
+// its title, since Claude restores the name from it on --resume and carries it on /clear.
 
 const BACKUP_KEEP_MS = 14 * 24 * 60 * 60 * 1000
 /** a transcript written to this recently may still be in use */
 export const QUIET_MS = 5 * 60 * 1000
 /** bump to make the startup sweep look at every session again */
-export const TITLE_SWEEP_VERSION = 2
+export const TITLE_SWEEP_VERSION = 3
 const MARKER = '"type":"custom-title"'
 
 interface TitleEntry {
@@ -149,37 +150,131 @@ async function liveSessionIds(configDir: string): Promise<Set<string>> {
   return ids
 }
 
+/** The /resume title a session has now: its sidecar, else its last custom-title entry. */
+export async function readTitle(path: string): Promise<string | null> {
+  try {
+    const side = parse(await readFile(join(dirname(path), basename(path, '.jsonl'), 'custom-title.json'), 'utf8'))
+    if (typeof side?.customTitle === 'string') return side.customTitle
+  } catch {
+    /* no sidecar */
+  }
+  let text: string
+  try {
+    text = await readFile(path, 'utf8')
+  } catch {
+    return null
+  }
+  let title: string | null = null
+  for (const line of text.split('\n')) {
+    if (!line.includes(MARKER)) continue
+    const e = parse(line)
+    if (e?.type === 'custom-title' && typeof e.customTitle === 'string') title = e.customTitle
+  }
+  return title
+}
+
 /**
- * One pass over the ended sessions of a Claude config dir (projects/<slug>/<id>.jsonl) changed
- * since `sinceMs`. Skips running sessions and any transcript written to in the last few minutes.
+ * Claude carries a session's title to the next one on /clear, and restores the agent name from
+ * it on --resume, so only a title that a newer session already holds may go. Strips `prev`
+ * once `next` has the same title; returns whether it did.
  */
-export async function sweepConfigDir(configDir: string, backupDir: string, sinceMs = 0): Promise<number> {
+export async function stripIfSuperseded(prev: string, next: string, backupDir: string): Promise<boolean> {
+  const [a, b] = await Promise.all([readTitle(prev), readTitle(next)])
+  if (!a || a !== b) return false
+  return (await stripCustomTitle(prev, backupDir)) === 'stripped'
+}
+
+/** Titles Corral removed earlier, from the backups: session id -> title. */
+async function backedUpTitles(backupDir: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  let names: string[] = []
+  try {
+    names = await readdir(backupDir)
+  } catch {
+    return out
+  }
+  for (const name of names) {
+    const file = join(backupDir, name)
+    if (name.endsWith('.custom-title.json')) {
+      try {
+        const e = parse(await readFile(file, 'utf8'))
+        if (typeof e?.customTitle === 'string') out.set(name.slice(0, -'.custom-title.json'.length), e.customTitle)
+      } catch {
+        /* unreadable */
+      }
+    } else if (name.endsWith('.jsonl')) {
+      const id = name.slice(0, -'.jsonl'.length)
+      if (out.has(id)) continue // the sidecar wins, as in /resume
+      const title = await readTitle(file)
+      if (title) out.set(id, title)
+    }
+  }
+  return out
+}
+
+/**
+ * One pass over a Claude config dir (projects/<slug>/<id>.jsonl). Per project and title, the
+ * newest session keeps the title (a running one counts as newest) and older ones lose it.
+ * A newest session whose title Corral removed before, running or not, gets it back as a
+ * sidecar. Older running sessions and transcripts written to in the last few minutes are not
+ * stripped.
+ */
+export async function sweepConfigDir(configDir: string, backupDir: string): Promise<{ stripped: number; restored: number }> {
   const live = await liveSessionIds(configDir)
+  const removed = await backedUpTitles(backupDir)
   const root = join(configDir, 'projects')
+  const result = { stripped: 0, restored: 0 }
   let projects: string[] = []
   try {
     projects = await readdir(root)
   } catch {
-    return 0
+    return result
   }
-  let count = 0
   for (const project of projects) {
     let files: string[] = []
     try {
-      files = await readdir(join(root, project))
+      files = (await readdir(join(root, project))).filter((f) => f.endsWith('.jsonl'))
     } catch {
       continue
     }
+    // title -> sessions that hold it now or held it before Corral removed it
+    const groups = new Map<string, { file: string; id: string; mtime: number; live: boolean; has: boolean }[]>()
     for (const f of files) {
-      if (!f.endsWith('.jsonl') || live.has(f.slice(0, -'.jsonl'.length))) continue
+      const id = f.slice(0, -'.jsonl'.length)
       const file = join(root, project, f)
       try {
-        if ((await stat(file)).mtimeMs < sinceMs) continue
-        if ((await stripCustomTitle(file, backupDir, QUIET_MS)) === 'stripped') count++
+        const now = await readTitle(file)
+        const title = now ?? removed.get(id)
+        if (!title) continue
+        const list = groups.get(title) ?? []
+        list.push({ file, id, mtime: (await stat(file)).mtimeMs, live: live.has(id), has: !!now })
+        groups.set(title, list)
       } catch {
         /* unreadable; leave it */
       }
     }
+    for (const [title, list] of groups) {
+      list.sort((x, y) => Number(y.live) - Number(x.live) || y.mtime - x.mtime)
+      const [keeper, ...older] = list
+      if (!keeper.has && removed.get(keeper.id) === title) {
+        try {
+          const dir = join(root, project, keeper.id)
+          await mkdir(dir, { recursive: true })
+          await writeFile(join(dir, 'custom-title.json'), JSON.stringify({ customTitle: title }), { flag: 'wx' })
+          result.restored++
+        } catch {
+          /* a sidecar appeared meanwhile */
+        }
+      }
+      for (const s of older) {
+        if (s.live || !s.has) continue
+        try {
+          if ((await stripCustomTitle(s.file, backupDir, QUIET_MS)) === 'stripped') result.stripped++
+        } catch {
+          /* unreadable; leave it */
+        }
+      }
+    }
   }
-  return count
+  return result
 }
