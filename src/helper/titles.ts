@@ -266,6 +266,7 @@ export async function sweepConfigDir(configDir: string, backupDir: string): Prom
           /* a sidecar appeared meanwhile */
         }
       }
+      if ((await readTitle(keeper.file)) !== title) continue
       for (const s of older) {
         if (s.live || !s.has) continue
         try {
