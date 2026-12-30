@@ -45,7 +45,7 @@ export function Overview({ state, onSelect, onNewAgent, onSplit, onDropItem }: P
           <IconButton label="Split view (⌘D)" onClick={onSplit}>
             {Icon.splitRow()}
           </IconButton>
-          <IconButton label="New agent" tone="primary" onClick={onNewAgent}>
+          <IconButton label="New agent (⌘N)" tone="primary" onClick={onNewAgent}>
             {Icon.plus({ size: 16 })}
           </IconButton>
         </div>
@@ -126,12 +126,28 @@ export function Overview({ state, onSelect, onNewAgent, onSplit, onDropItem }: P
           Search
         </span>
         <span>
+          <kbd className="outlined">⌘N</kbd>
+          New agent
+        </span>
+        <span>
           <kbd className="outlined">⌘D</kbd>
           Split
         </span>
         <span>
           <kbd className="outlined">⌘-click</kbd>
           Open in a split
+        </span>
+        <span>
+          <kbd className="outlined">⌘ ← ↑ ↓ →</kbd>
+          Switch pane
+        </span>
+        <span>
+          <kbd className="outlined">⇧⌘M</kbd>
+          Minimize
+        </span>
+        <span>
+          <kbd className="outlined">⇧⌘↩</kbd>
+          Maximize
         </span>
       </footer>
     </div>

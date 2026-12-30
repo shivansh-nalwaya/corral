@@ -78,6 +78,15 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
   }
 
   const nameRef = useRef<HTMLInputElement>(null)
+  const folderRef = useRef<HTMLInputElement>(null)
+  // Opened with ⌘N, the keyboard would otherwise stay with the terminal behind the dialog.
+  useEffect(() => {
+    const before = document.activeElement
+    ;(cwd ? nameRef : folderRef).current?.focus()
+    return () => {
+      if (before instanceof HTMLElement) before.focus()
+    }
+  }, [])
   const current: Recent = { accountId, cwd: cwd.trim(), model: model.trim(), permissionMode: effectiveMode }
   const fill = (r: Recent) => {
     setAccountId(r.accountId)
@@ -93,7 +102,7 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
-      if (e.metaKey && e.key === 'Enter') {
+      if (e.metaKey && !e.shiftKey && e.key === 'Enter') {
         e.preventDefault()
         void create()
       }
@@ -175,7 +184,7 @@ export function NewAgentDialog({ state, initialFolder, onClose, onCreated }: Pro
             <div className="folder-input">
               <div className="input-box">
                 {Icon.folder()}
-                <input id="na-folder" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/Users/you/Projects/app" />
+                <input id="na-folder" ref={folderRef} value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/Users/you/Projects/app" />
               </div>
               <button type="button" className="btn" onClick={async () => setCwd((await window.corral.pickFolder()) ?? cwd)}>
                 Choose…

@@ -21,7 +21,8 @@ import {
   neighbor,
   saveLayout,
   setContent,
-  splitLeaf
+  splitLeaf,
+  toggleMinimized
 } from './layout'
 import { useCorralState } from './useCorral'
 import { Icon } from './components/ui'
@@ -35,11 +36,16 @@ export interface OpenOptions {
 
 const ARROW_EDGE: Record<string, Edge> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'top', ArrowDown: 'bottom' }
 
+/** A text field, where ⌘-arrows move the caret. Terminals take input through a textarea too, but are not one. */
+const inTextField = (t: EventTarget | null) =>
+  t instanceof HTMLElement && t.matches('input, textarea, select') && !t.classList.contains('xterm-helper-textarea')
+
 export function App() {
   const state = useCorralState()
   const [layout, setLayoutState] = useState<Layout>(loadLayout)
   const [newAgentFolder, setNewAgentFolder] = useState<string | null | undefined>(undefined)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [sidebarHidden, setSidebarHidden] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) === 'hidden'
@@ -62,6 +68,13 @@ export function App() {
 
   const modalRef = useRef(false)
   modalRef.current = paletteOpen || newAgentFolder !== undefined
+  const settingsRef = useRef(settingsOpen)
+  settingsRef.current = settingsOpen
+  const closeSettings = useCallback(() => {
+    // Text fields save on blur, which does not fire for a field that is removed while focused.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setSettingsOpen(false)
+  }, [])
   const layoutRef = useRef(layout)
   const setLayout = useCallback((l: Layout) => {
     layoutRef.current = l
@@ -83,13 +96,15 @@ export function App() {
       const workspace = s.workspaces.find((w) => w.id === c.id)
       return workspace ? { kind: 'workspace' as const, workspace } : null
     }
-    return { kind: 'settings' as const }
+    return null
   }
 
   /** Show an item. Each item appears in at most one pane: if it is already on screen, focus it. */
   const open = useCallback(
     (sel: Selection, opts: OpenOptions = {}) => {
       if (!sel) return
+      if (sel.kind === 'settings') return setSettingsOpen(true)
+      setSettingsOpen(false)
       let content: Content = sel
       if (sel.kind === 'agent' && !sel.sessionId) {
         const a = stateRef.current.agents.find((x) => x.id === sel.id)
@@ -118,6 +133,11 @@ export function App() {
     setLayout(zone === 'center' ? { ...setContent(l, leafId, content), focused: leafId } : splitLeaf(l, leafId, zone, content))
   }
 
+  /** Only live agents have a minimize button; other panes never show minimized. */
+  const canMinimize = (leaf: Leaf) => resolve(leaf.content)?.kind === 'agent'
+  const canMinimizeRef = useRef(canMinimize)
+  canMinimizeRef.current = canMinimize
+
   useEffect(() => window.corral.on('palette:open', () => setPaletteOpen(true)), [])
   useEffect(() => {
     // Capture phase so shortcuts work while a terminal has focus.
@@ -130,15 +150,35 @@ export function App() {
       if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'k') {
         handled()
         setPaletteOpen(true)
+      } else if (e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+        handled()
+        if (settingsRef.current) closeSettings()
+        setPaletteOpen(false)
+        setNewAgentFolder((f) => (f === undefined ? null : f))
+      } else if (settingsRef.current) {
+        // The panes are covered: their shortcuts must not change them unseen.
+        if (e.key !== 'Escape') return
+        handled()
+        if (modalRef.current) setPaletteOpen(false)
+        else closeSettings()
       } else if (e.metaKey && !e.altKey && e.key.toLowerCase() === 'd' && !modalRef.current) {
         handled()
         setLayout(splitLeaf(l, l.focused, e.shiftKey ? 'bottom' : 'right', null))
-      } else if (e.metaKey && e.shiftKey && e.key === 'Enter') {
+      } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'm' && !modalRef.current) {
+        handled()
+        const leaf = findLeaf(l.root, l.focused)
+        if (leaf && canMinimizeRef.current(leaf)) animateLayout(() => setLayout(toggleMinimized(l, leaf.id)))
+      } else if (e.metaKey && e.shiftKey && e.key === 'Enter' && !modalRef.current) {
         handled()
         if (leaves(l.root).length > 1) animateLayout(() => setLayout({ ...l, zoomed: l.zoomed ? null : l.focused }))
-      } else if (e.metaKey && e.altKey && ARROW_EDGE[e.key]) {
+      } else if (
+        // ⌘-arrows, or ⌥⌘-arrows, which also work from inside a text field.
+        e.metaKey && !e.shiftKey && !e.ctrlKey && ARROW_EDGE[e.key] && !modalRef.current &&
+        leaves(l.root).length > 1 && (e.altKey || !inTextField(e.target))
+      ) {
         handled()
-        const next = neighbor(l.root, l.focused, ARROW_EDGE[e.key])
+        const isMin = (leaf: Leaf) => !l.zoomed && !!l.minimized?.includes(leaf.id) && canMinimizeRef.current(leaf)
+        const next = neighbor(l.root, l.focused, ARROW_EDGE[e.key], isMin)
         if (next) setLayout({ ...l, focused: next, zoomed: l.zoomed ? next : null })
       } else if (e.metaKey && !e.altKey && !e.shiftKey && e.key === '\\') {
         handled()
@@ -147,7 +187,7 @@ export function App() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [setLayout, toggleSidebar])
+  }, [setLayout, toggleSidebar, closeSettings])
 
   const all = leaves(layout.root)
   const focusedLeaf = findLeaf(layout.root, layout.focused)
@@ -158,9 +198,7 @@ export function App() {
       ? { kind: 'agent', id: focusedItem.agent.id }
       : focusedItem?.kind === 'workspace'
         ? { kind: 'workspace', id: focusedItem.workspace.id }
-        : focusedItem?.kind === 'settings'
-          ? { kind: 'settings' }
-          : null
+        : null
   const onScreen = (c: Content) => all.length > 1 && !!leafShowing(layout.root, c)
 
   const renderPane = (leaf: Leaf, toolbar: ReactNode, pane: PaneState) => {
@@ -188,17 +226,15 @@ export function App() {
           onToggleMinimized={pane.toggleMinimized}
         />
       )
-    if (item.kind === 'workspace')
-      return (
-        <WorkspaceView
-          workspace={item.workspace}
-          state={state}
-          onSelect={open}
-          onNewAgent={() => setNewAgentFolder(item.workspace.folder)}
-          toolbar={toolbar}
-        />
-      )
-    return <SettingsView state={state} toolbar={toolbar} />
+    return (
+      <WorkspaceView
+        workspace={item.workspace}
+        state={state}
+        onSelect={open}
+        onNewAgent={() => setNewAgentFolder(item.workspace.folder)}
+        toolbar={toolbar}
+      />
+    )
   }
 
   const blank = layout.root.type === 'leaf' && !layout.root.content
@@ -206,7 +242,7 @@ export function App() {
   return (
     <div className={`app${sidebarHidden ? ' sidebar-hidden' : ''}`}>
       {/* Stays mounted so collapsing can animate; inert keeps it out of Tab order while hidden. */}
-      <div className="sidebar-shell" inert={sidebarHidden} aria-hidden={sidebarHidden}>
+      <div className="sidebar-shell" inert={sidebarHidden || settingsOpen} aria-hidden={sidebarHidden || settingsOpen}>
         <Sidebar
           state={state}
           selection={selection}
@@ -216,7 +252,7 @@ export function App() {
           onSearch={() => setPaletteOpen(true)}
         />
       </div>
-      <main className="detail">
+      <main className="detail" inert={settingsOpen}>
         <div className="titlebar-drag" />
         {blank ? (
           <Overview
@@ -227,7 +263,7 @@ export function App() {
             onDropItem={(raw) => open(JSON.parse(raw) as Content)}
           />
         ) : (
-          <Panes layout={layout} onChange={setLayout} render={renderPane} canMinimize={(leaf) => resolve(leaf.content)?.kind === 'agent'} onDrop={onDrop} />
+          <Panes layout={layout} onChange={setLayout} render={renderPane} canMinimize={canMinimize} onDrop={onDrop} />
         )}
       </main>
       {newAgentFolder !== undefined && (
@@ -250,9 +286,16 @@ export function App() {
         aria-pressed={!sidebarHidden}
         title={`${sidebarHidden ? 'Show' : 'Hide'} sidebar (⌘\\)`}
         onClick={toggleSidebar}
+        inert={settingsOpen}
       >
         {Icon.sidebar()}
       </button>
+      {settingsOpen && (
+        <div className="settings-screen" role="dialog" aria-modal="true" aria-label="Settings">
+          <div className="titlebar-drag" />
+          <SettingsView state={state} onClose={closeSettings} />
+        </div>
+      )}
     </div>
   )
 }

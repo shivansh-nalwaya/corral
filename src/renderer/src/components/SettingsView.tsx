@@ -1,8 +1,8 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TERMINAL_PROFILES, type TerminalProfile } from '../../../shared/terminalProfiles'
 import type { CorralState } from '../../../shared/types'
 import { applyTerminalProfile, useTerminalProfile } from '../terminalProfile'
-import { Acct, tildify } from './ui'
+import { Acct, Icon, IconButton, tildify } from './ui'
 
 interface Settings {
   hideDock: boolean
@@ -11,7 +11,8 @@ interface Settings {
   terminalProfile: string
 }
 
-export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?: ReactNode }) {
+/** Covers the whole window, above the panes, which stay as they are underneath. */
+export function SettingsView({ state, onClose }: { state: CorralState; onClose: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [hooks, setHooks] = useState<{ accountId: string; installed: boolean }[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -48,7 +49,9 @@ export function SettingsView({ state, toolbar }: { state: CorralState; toolbar?:
           <h1>Settings</h1>
           <p>App preferences and agent accounts</p>
         </div>
-        <div className="actions">{toolbar}</div>
+        <IconButton label="Close settings (Esc)" onClick={onClose}>
+          {Icon.close()}
+        </IconButton>
       </header>
 
       <div className="settings-body">

@@ -1278,6 +1278,24 @@ button.list-row:hover {
 
 /* ---------- settings ---------- */
 
+/* Covers the whole window, sidebar included; the palette (z-index 50) can still open above it. */
+.settings-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  background: var(--bg);
+}
+.settings-view {
+  padding-top: 64px;
+}
+.settings-view > * {
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
+  flex-shrink: 0;
+}
+
 .settings-header {
   display: flex;
   align-items: center;
@@ -1295,8 +1313,6 @@ button.list-row:hover {
   color: var(--text-3);
 }
 .settings-body {
-  width: 100%;
-  max-width: 820px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -1838,24 +1854,14 @@ button.list-row:hover {
   min-height: 0;
 }
 .pane-leaf.compact .ws-layout,
-.pane-leaf.compact .settings-body,
 .pane-leaf.compact .scroll-body {
   padding: 16px;
   overflow-y: auto;
 }
-.pane-leaf.compact .settings-header,
 .pane-leaf.compact .overview-header {
   padding: 12px 10px 12px 18px;
   border-bottom: 1px solid var(--line);
 }
-.pane-leaf.compact .settings-header h1 {
-  font-size: 14px;
-  margin: 0;
-}
-.pane-leaf.compact .settings-header p {
-  display: none;
-}
-
 .pane-divider {
   flex: 0 0 12px;
   position: relative;
@@ -1967,7 +1973,7 @@ body[data-view='menubar'] #root {
 .menubar footer {
   display: flex;
   justify-content: space-between;
-  padding: 10px 6px 0;
+  padding: 10px 6px 0 2px; /* the buttons have their own padding: text lines up with the rows */
   border-top: 1px solid var(--line);
 }
 .usage-row {

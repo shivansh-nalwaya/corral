@@ -1,14 +1,36 @@
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { AccountUsage, UsageWindow } from '../../../shared/types'
 import { STATUS_LABEL, since, sortAgents, useCorralState } from '../useCorral'
-import { Acct, Icon } from './ui'
+import { trayImages } from '../trayImage'
+import { Acct } from './ui'
 
 /** Tray dropdown: agents, usage limits (requirements §9.2). */
 export function MenuBar() {
   const state = useCorralState()
   const agents = sortAgents(state.agents)
+  const root = useRef<HTMLDivElement>(null)
+
+  // The window is as tall as its content. Measured after every render, as each can change it.
+  useLayoutEffect(() => {
+    if (root.current) window.corral.setMenuHeight(root.current.offsetHeight)
+  })
+
+  const running = agents.filter((a) => a.status === 'running').length
+  const waiting = agents.filter((a) => a.status === 'waiting').length
+  useEffect(() => {
+    let current = true
+    void trayImages(running, waiting).then((images) => {
+      if (!current) return
+      window.corral.setTrayImage(images)
+      if (root.current) window.corral.setMenuHeight(root.current.offsetHeight) // the font is loaded now
+    })
+    return () => {
+      current = false
+    }
+  }, [running, waiting])
 
   return (
-    <div className="menubar">
+    <div className="menubar" ref={root}>
       <section>
         <h5 className="eyebrow">Agents</h5>
         {agents.map((a) => (

@@ -107,7 +107,7 @@ export function AgentView({ agent, state, onSelect, toolbar, focused = true, min
             {muted ? Icon.bellOff({ size: 17 }) : Icon.bell({ size: 17 })}
           </IconButton>
           {onToggleMinimized && (
-            <IconButton label={minimized ? 'Expand' : 'Minimize'} onClick={onToggleMinimized}>
+            <IconButton label={minimized ? 'Expand (⇧⌘M)' : 'Minimize (⇧⌘M)'} onClick={onToggleMinimized}>
               {minimized ? Icon.expand({ size: 17 }) : Icon.minimize({ size: 17 })}
             </IconButton>
           )}

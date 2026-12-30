@@ -1,8 +1,9 @@
-// Split-pane layout: a binary tree whose leaves each show one item (agent, workspace, settings)
+// Split-pane layout: a binary tree whose leaves each show one item (agent, workspace)
 // or nothing. Pure functions; App owns the state and persists it.
 import type { Selection } from './components/Sidebar'
 
-export type Content = Exclude<Selection, null>
+/** What a pane can show. Settings is not among them: it always covers the whole window. */
+export type Content = Exclude<Selection, null | { kind: 'settings' }>
 
 export interface Leaf {
   type: 'leaf'
@@ -52,8 +53,6 @@ export function findLeaf(n: Node, id: string): Leaf | undefined {
 /** Same item? Agents also match by session id, which survives helper restarts and Take over. */
 export function sameContent(a: Content | null, b: Content | null): boolean {
   if (!a || !b || a.kind !== b.kind) return false
-  if (a.kind === 'settings') return true
-  if (!('id' in a) || !('id' in b)) return false
   if (a.id === b.id) return true
   return a.kind === 'agent' && b.kind === 'agent' && !!a.sessionId && a.sessionId === b.sessionId
 }
@@ -74,6 +73,8 @@ function mapNode(n: Node, f: (n: Node) => Node): Node {
 /** Collapse a pane to its header, or expand it again. Minimizing leaves zoom. */
 export function toggleMinimized(l: Layout, leafId: string): Layout {
   const min = l.minimized ?? []
+  // Maximized while minimized: it is showing in full, so minimizing only has to end that.
+  if (l.zoomed === leafId && min.includes(leafId)) return { ...l, zoomed: null }
   return min.includes(leafId)
     ? { ...l, minimized: min.filter((id) => id !== leafId), focused: leafId }
     : { ...l, minimized: [...min, leafId], zoomed: l.zoomed === leafId ? null : l.zoomed }
@@ -132,22 +133,34 @@ interface Rect {
   h: number
 }
 
-function rects(n: Node, r: Rect, out: Map<string, Rect>): Map<string, Rect> {
+type IsMinimized = (leaf: Leaf) => boolean
+
+function rects(n: Node, r: Rect, out: Map<string, Rect>, isMin: IsMinimized): Map<string, Rect> {
   if (n.type === 'leaf') return out.set(n.id, r)
   const [a, b] = n.children
+  const minA = leaves(a).every(isMin)
+  const minB = leaves(b).every(isMin)
+  if (minA || minB) {
+    // Same arrangement as Panes: always stacked, and side by side the minimized one goes on top.
+    const [top, bottom] = n.dir === 'row' && minB && !minA ? [b, a] : [a, b]
+    const share = minA && minB ? 0.5 : leaves(top).every(isMin) ? 0.1 : 0.9
+    rects(top, { ...r, h: r.h * share }, out, isMin)
+    rects(bottom, { ...r, y: r.y + r.h * share, h: r.h * (1 - share) }, out, isMin)
+    return out
+  }
   if (n.dir === 'row') {
-    rects(a, { ...r, w: r.w * n.ratio }, out)
-    rects(b, { ...r, x: r.x + r.w * n.ratio, w: r.w * (1 - n.ratio) }, out)
+    rects(a, { ...r, w: r.w * n.ratio }, out, isMin)
+    rects(b, { ...r, x: r.x + r.w * n.ratio, w: r.w * (1 - n.ratio) }, out, isMin)
   } else {
-    rects(a, { ...r, h: r.h * n.ratio }, out)
-    rects(b, { ...r, y: r.y + r.h * n.ratio, h: r.h * (1 - n.ratio) }, out)
+    rects(a, { ...r, h: r.h * n.ratio }, out, isMin)
+    rects(b, { ...r, y: r.y + r.h * n.ratio, h: r.h * (1 - n.ratio) }, out, isMin)
   }
   return out
 }
 
 /** The pane next to `from` in direction `edge`, preferring the most overlapping one. */
-export function neighbor(root: Node, from: string, edge: Edge): string | null {
-  const all = rects(root, { x: 0, y: 0, w: 1, h: 1 }, new Map())
+export function neighbor(root: Node, from: string, edge: Edge, isMin: IsMinimized = () => false): string | null {
+  const all = rects(root, { x: 0, y: 0, w: 1, h: 1 }, new Map(), isMin)
   const r = all.get(from)
   if (!r) return null
   const eps = 1e-6
@@ -182,8 +195,8 @@ function valid(n: unknown): n is Node {
   const x = n as Node
   if (!x || typeof x.id !== 'string') return false
   if (x.type === 'leaf') {
-    // panes saved while Shells existed come back empty
-    if ((x.content as { kind?: string } | null)?.kind === 'shell') x.content = null
+    // panes saved while Shells existed, or Settings opened in a pane, come back empty
+    if (['shell', 'settings'].includes((x.content as { kind?: string } | null)?.kind ?? '')) x.content = null
     return true
   }
   return x.type === 'split' && Array.isArray(x.children) && x.children.length === 2 && x.children.every(valid)

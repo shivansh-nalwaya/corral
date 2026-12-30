@@ -111,7 +111,7 @@ The sidebar has a toggle between two views. The selected view is remembered.
 ### 5.1 "By type" view
 1. **Agents** — every live agent across all accounts. Each row shows: status dot, display name, account badge (`claudeo` / `claudep` / `codex`), and elapsed time in the current state.
 2. **Shells** — every server: user-defined commands, auto-detected listening processes, and Docker Compose projects. Each row shows: status dot, display name, primary port.
-3. **Settings** pinned at the bottom.
+3. **Settings** pinned at the bottom. Always opens over the whole window, never in a pane; Esc or the close button returns to the panes as they were.
 
 ### 5.2 "By workspace" view
 - Each workspace is an expandable node containing its agents and its shells.
@@ -226,7 +226,7 @@ Main area: the chat (§6.4).
 ## 9. Menu bar
 
 ### 9.1 Icon
-Glyph plus counts, e.g. `◆ 3 ● 1 ●` (yellow running, red waiting). The glyph turns red while any agent is waiting for input. Implemented as a `Tray` image plus `setTitle()` text; coloured dots need a rendered image rather than plain title text.
+Logo plus counts, with SVG icons: bolt = running, speech bubble = waiting for input. Drawn as one template `Tray` image, so spacing is exact and macOS colours it for light and dark menu bars. Template images have no colour of their own, so yellow and red stay in the dropdown.
 
 ### 9.2 Dropdown
 A frameless, translucent window anchored under the tray icon (not a native `NSMenu`), closing when it loses focus.
@@ -244,6 +244,17 @@ A frameless, translucent window anchored under the tray icon (not a native `NSMe
 ## 10. Command palette (⌥Space)
 - Fuzzy search across agents, shells, workspaces and past sessions.
 - Actions: open, start, stop, restart, new agent here, take over, open in editor/iTerm.
+
+### 10.1 Keyboard shortcuts
+| Keys | Action |
+|---|---|
+| ⌘N | New agent |
+| ⌘ + arrows | Focus the pane in that direction (in a text field they move the caret; ⌥⌘ + arrows always switch) |
+| ⇧⌘M | Minimize or expand the focused pane |
+| ⇧⌘↩ | Maximize or restore the focused pane |
+| ⌘D / ⇧⌘D | Split right / down |
+| ⌘\ | Show or hide the sidebar |
+| ⌘K | Search |
 
 ---
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Agent, CorralState } from '../../../shared/types'
+import type { Content } from '../layout'
 import { inFolder, sortAgents } from '../useCorral'
 import { DRAG_MIME } from './Panes'
 import { Acct, Icon } from './ui'
@@ -27,7 +28,7 @@ interface Props {
   /** ⌘-click passes { split: true } to open next to the focused pane */
   onSelect: (s: Selection, opts?: { split?: boolean }) => void
   /** whether an item is visible in one of several panes (shown with ▣) */
-  onScreen: (s: Exclude<Selection, null>) => boolean
+  onScreen: (s: Content) => boolean
   onNewAgent: (folder?: string) => void
   onSearch: () => void
 }
@@ -51,7 +52,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
 
   // Click opens in the focused pane, ⌘-click in a new split; drag onto a pane to place it.
   // Double-click a row, or press Enter / F2 on a selected row (Finder-style), to rename it.
-  const rowProps = (key: string, sel: Exclude<Selection, null>) => ({
+  const rowProps = (key: string, sel: Content) => ({
     onClick: (e: React.MouseEvent) => onSelect(sel, { split: e.metaKey }),
     draggable: true,
     onDragStart: (e: React.DragEvent) => {
@@ -67,7 +68,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
     },
     title: 'Click to open · ⌘-click to open in a split · drag onto a pane · double-click to rename'
   })
-  const screenMark = (sel: Exclude<Selection, null>) =>
+  const screenMark = (sel: Content) =>
     onScreen(sel) && (
       <span className="on-screen" title="Open in a pane">
         ▣
@@ -132,7 +133,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
       <div className="sidebar-scroll">
         {mode === 'type' ? (
           <>
-            <Section title="Agents" meta={live ? `${live} live` : undefined} onAdd={() => onNewAgent()}>
+            <Section title="Agents" meta={live ? `${live} live` : undefined} addLabel="New agent (⌘N)" onAdd={() => onNewAgent()}>
               {agents.map(agentRow)}
               {!agents.length && <p className="empty-note">No agents running</p>}
             </Section>
@@ -167,7 +168,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
       </div>
 
       <div className="sidebar-foot">
-        <button className={`row settings ${selection?.kind === 'settings' ? 'selected' : ''}`} onClick={(e) => onSelect({ kind: 'settings' }, { split: e.metaKey })}>
+        <button className="row settings" onClick={() => onSelect({ kind: 'settings' })}>
           {Icon.sliders()}
           <span className="row-name">Settings</span>
         </button>
@@ -176,7 +177,7 @@ export function Sidebar({ state, selection, onSelect, onScreen, onNewAgent, onSe
   )
 }
 
-function Section({ title, meta, onAdd, children }: { title: string; meta?: string; onAdd?: () => void; children: React.ReactNode }) {
+function Section({ title, meta, addLabel = `Add to ${title}`, onAdd, children }: { title: string; meta?: string; addLabel?: string; onAdd?: () => void; children: React.ReactNode }) {
   return (
     <nav className="section" aria-label={title}>
       <div className="section-head">
@@ -184,7 +185,7 @@ function Section({ title, meta, onAdd, children }: { title: string; meta?: strin
         <div>
           {meta && <span className="live-pill">{meta}</span>}
           {onAdd && (
-            <button className="icon-btn xs" onClick={onAdd} aria-label={`Add to ${title}`} title={`Add to ${title}`}>
+            <button className="icon-btn xs" onClick={onAdd} aria-label={addLabel} title={addLabel}>
               {Icon.plus()}
             </button>
           )}

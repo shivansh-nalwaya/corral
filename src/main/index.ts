@@ -98,47 +98,60 @@ function createMainWindow(): void {
   loadRenderer(mainWindow, 'main')
 }
 
+const MENU_WIDTH = 360
+let menuHeight = 320 // replaced by the content's height as soon as the dropdown has rendered
+
+/** Created at startup and kept hidden: it also draws the menu bar image. */
+function ensureMenuWindow(): BrowserWindow {
+  if (menuWindow && !menuWindow.isDestroyed()) return menuWindow
+  menuWindow = new BrowserWindow({
+    width: MENU_WIDTH,
+    height: menuHeight,
+    frame: false,
+    resizable: false,
+    movable: false,
+    show: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    backgroundColor: '#111317',
+    roundedCorners: true,
+    webPreferences: { ...webPreferences, backgroundThrottling: false }
+  })
+  menuWindow.on('blur', () => menuWindow?.hide())
+  loadRenderer(menuWindow, 'menubar')
+  return menuWindow
+}
+
+/** Under the tray icon, as tall as its content; past the bottom of the screen it scrolls. */
+function placeMenuWindow(win: BrowserWindow): void {
+  if (!tray) return
+  const b = tray.getBounds()
+  const { workArea } = screen.getDisplayNearestPoint({ x: b.x, y: b.y })
+  const x = Math.min(Math.round(b.x + b.width / 2 - MENU_WIDTH / 2), workArea.x + workArea.width - MENU_WIDTH - 8)
+  const y = Math.round(b.y + b.height + 4)
+  const height = Math.min(menuHeight, workArea.y + workArea.height - y - 8)
+  win.setBounds({ x, y, width: MENU_WIDTH, height })
+}
+
 function toggleMenuWindow(): void {
   if (!tray) return
   if (menuWindow?.isVisible()) {
     menuWindow.hide()
     return
   }
-  if (!menuWindow || menuWindow.isDestroyed()) {
-    menuWindow = new BrowserWindow({
-      width: 360,
-      height: 520,
-      frame: false,
-      resizable: false,
-      movable: false,
-      show: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
-      backgroundColor: '#111317',
-      roundedCorners: true,
-      webPreferences
-    })
-    menuWindow.on('blur', () => menuWindow?.hide())
-    loadRenderer(menuWindow, 'menubar')
-  }
-  const b = tray.getBounds()
-  const display = screen.getDisplayNearestPoint({ x: b.x, y: b.y })
-  const [w] = menuWindow.getSize()
-  const x = Math.min(Math.round(b.x + b.width / 2 - w / 2), display.workArea.x + display.workArea.width - w - 8)
-  menuWindow.setPosition(x, Math.round(b.y + b.height + 4))
-  menuWindow.show()
-  menuWindow.focus()
+  const win = ensureMenuWindow()
+  placeMenuWindow(win)
+  win.show()
+  win.focus()
   void helper.request('usage.refresh').catch(() => undefined)
 }
 
-/** Menu bar title: running (yellow) and waiting (red) counts. */
+/** Tooltip only: the counts are in the image that the dropdown's renderer draws. */
 function updateTray(state: CorralState): void {
   if (!tray) return
   const running = state.agents.filter((a) => a.status === 'running').length
   const waiting = state.agents.filter((a) => a.status === 'waiting').length
-  // TODO: render coloured dots into the tray image; title text cannot be coloured.
-  tray.setTitle(`◆ ${running}▲ ${waiting}●`, { fontType: 'monospacedDigit' })
-  tray.setToolTip(`Corral — ${state.agents.length} agents`)
+  tray.setToolTip(`Corral: ${running} running, ${waiting} waiting for input, ${state.agents.length} total`)
 }
 
 /** Notifications for state transitions (requirements §12). */
@@ -202,6 +215,22 @@ ipcMain.handle('app:openIn', async (_e, target: 'editor' | 'iterm', folder: stri
 ipcMain.handle('app:openMain', () => {
   menuWindow?.hide()
   createMainWindow()
+})
+
+ipcMain.on('app:menuHeight', (e, height: number) => {
+  if (!menuWindow || e.sender !== menuWindow.webContents || !(height > 0)) return
+  menuHeight = Math.ceil(height)
+  if (menuWindow.isVisible()) placeMenuWindow(menuWindow)
+})
+
+ipcMain.on('app:trayImage', (e, images: { x1: string; x2: string }) => {
+  if (!tray || e.sender !== menuWindow?.webContents) return
+  const image = nativeImage.createEmpty()
+  image.addRepresentation({ scaleFactor: 1, dataURL: images.x1 })
+  image.addRepresentation({ scaleFactor: 2, dataURL: images.x2 })
+  image.setTemplateImage(true)
+  tray.setImage(image)
+  tray.setTitle('')
 })
 
 ipcMain.handle('app:setDockHidden', (_e, hidden: boolean) => {
@@ -269,6 +298,7 @@ app.whenReady().then(async () => {
     const state = await helper.request<CorralState>('state.get')
     lastState = state
     updateTray(state)
+    ensureMenuWindow()
   } catch (e) {
     dialog.showErrorBox('Corral', (e as Error).message)
   }

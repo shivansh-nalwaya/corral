@@ -151,7 +151,7 @@ export function Terminal({ ptyId, focused = true }: { ptyId: string; focused?: b
     if (liveRef.current) liveRef.current.term.options.theme = xtermTheme(profile)
   }, [profile])
 
-  // Moving pane focus (click, ⌘⌥-arrows) hands the keyboard to this terminal.
+  // Moving pane focus (click, ⌘-arrows) hands the keyboard to this terminal.
   useEffect(() => {
     if (focused) liveRef.current?.term.focus()
   }, [focused])
