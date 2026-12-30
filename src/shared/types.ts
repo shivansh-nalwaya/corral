@@ -101,6 +101,8 @@ export interface AccountUsage {
   accountId: string
   fiveHour?: UsageWindow
   weekly?: UsageWindow
+  /** Codex on the free ChatGPT plan has one 30-day window instead of the other two */
+  monthly?: UsageWindow
   error?: string
   fetchedAt?: number
 }

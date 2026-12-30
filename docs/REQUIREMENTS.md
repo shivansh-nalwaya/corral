@@ -236,7 +236,7 @@ A frameless, translucent window anchored under the tray icon (not a native `NSMe
 3. **Usage limits** — per account:
    - `claudeo`: 5-hour % + reset time, weekly % + reset time (plus per-model weekly limit if the API returns one).
    - `claudep`: same.
-   - `codex`: 5-hour % + reset, weekly % + reset.
+   - `codex`: 5-hour % + reset, weekly % + reset (free ChatGPT plan: one 30-day % + reset).
 4. Footer: Open Corral, Settings, Quit (UI only) / Quit and stop everything.
 
 ---

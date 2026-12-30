@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Account, AccountUsage } from '../shared/types'
+import type { Account, AccountUsage, UsageWindow } from '../shared/types'
 import { sh } from './env'
 
 // Usage limits (requirements §13). Tokens are read locally and sent only to the provider.
@@ -41,9 +42,47 @@ async function fetchClaude(account: Account): Promise<AccountUsage> {
   return { accountId: account.id, fiveHour: win(body.five_hour), weekly: win(body.seven_day), fetchedAt: Date.now() }
 }
 
+interface CodexWindow {
+  used_percent?: number
+  limit_window_seconds?: number
+  reset_at?: number // unix seconds
+}
+
+/** Read-only: Codex rotates its own refresh token, so refreshing it here could log the CLI out. */
+async function codexAuth(account: Account): Promise<{ token: string; chatgptAccountId?: string }> {
+  let raw: string
+  try {
+    raw = await readFile(join(account.configDir, 'auth.json'), 'utf8')
+  } catch {
+    throw new Error('not signed in to Codex')
+  }
+  const tokens = JSON.parse(raw)?.tokens
+  if (!tokens?.access_token) throw new Error('no ChatGPT sign-in (API key accounts have no limits)')
+  return { token: tokens.access_token, chatgptAccountId: tokens.account_id }
+}
+
 async function fetchCodex(account: Account): Promise<AccountUsage> {
-  // TODO: read ~/.codex/auth.json and query the ChatGPT usage endpoint (5-hour + weekly).
-  return { accountId: account.id, error: 'Codex usage not implemented yet' }
+  const { token, chatgptAccountId } = await codexAuth(account)
+  const res = await fetch('https://chatgpt.com/backend-api/wham/usage', {
+    headers: { Authorization: `Bearer ${token}`, ...(chatgptAccountId && { 'ChatGPT-Account-Id': chatgptAccountId }) }
+  })
+  if (res.status === 401) throw new Error('sign-in expired, run codex to renew it')
+  if (!res.ok) throw new Error(`usage endpoint HTTP ${res.status}`)
+  const body = (await res.json()) as {
+    rate_limit?: { primary_window?: CodexWindow | null; secondary_window?: CodexWindow | null } | null
+  }
+  const usage: AccountUsage = { accountId: account.id, fetchedAt: Date.now() }
+  // Which windows exist depends on the plan (paid: 5-hour and weekly, free: 30 days), so go by length.
+  for (const w of [body.rate_limit?.primary_window, body.rate_limit?.secondary_window]) {
+    if (!w?.limit_window_seconds) continue
+    const win: UsageWindow = { usedPct: w.used_percent ?? 0, resetsAt: w.reset_at ? w.reset_at * 1000 : undefined }
+    const days = w.limit_window_seconds / 86_400
+    if (days <= 1) usage.fiveHour = win
+    else if (days <= 8) usage.weekly = win
+    else usage.monthly = win
+  }
+  if (!usage.fiveHour && !usage.weekly && !usage.monthly) throw new Error('no usage limits reported')
+  return usage
 }
 
 export class UsageTracker {

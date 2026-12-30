@@ -48,7 +48,9 @@ function UsageRow({ label, usage }: { label: string; usage?: AccountUsage }) {
   return (
     <div className="usage-row">
       <Acct id={label} />
-      {usage?.fiveHour || usage?.weekly ? (
+      {usage?.monthly && !usage.fiveHour && !usage.weekly ? (
+        <Bar title="30d" w={usage.monthly} />
+      ) : usage?.fiveHour || usage?.weekly ? (
         <>
           <Bar title="5h" w={usage.fiveHour} />
           <Bar title="week" w={usage.weekly} />
