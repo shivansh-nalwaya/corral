@@ -42,3 +42,7 @@ Logs: `~/Library/Application Support/Corral/corrald.log`.
 
 Status hooks are **not** installed automatically. Install them per Claude account in
 Settings; Corral backs up `settings.json` first and removes only its own entries.
+
+## License
+
+[MIT](LICENSE)

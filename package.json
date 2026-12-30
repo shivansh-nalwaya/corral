@@ -2,7 +2,8 @@
   "name": "corral",
   "version": "0.1.0",
   "private": true,
-  "description": "One place for your AI coding agents and local servers on macOS.",
+  "description": "One place for your AI coding agents on macOS.",
+  "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
     "predev": "node scripts/brand-dev-electron.mjs",
